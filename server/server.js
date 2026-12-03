@@ -1,0 +1,374 @@
+/*
+ * CITS Attendance - sync server + admin dashboard
+ * Zero dependencies: sirf Node.js chahiye (v18+).
+ *
+ *   APP_TOKEN=cits-admin node server.js
+ *
+ * Endpoints (token header: X-Auth-Token):
+ *   GET  /                          -> admin dashboard (browser)
+ *   GET  /api/state                 -> poora data JSON
+ *   POST /api/sync                  -> app se trainees + attendance + holidays push
+ *   GET  /api/summary?month=YYYY-MM -> monthly summary (5-din hafta + holidays)
+ *   GET  /api/today                 -> aaj ki hazri
+ *   GET  /api/holidays              -> holiday list
+ *   POST /api/holidays              -> {action:"add"|"remove", date, name}
+ */
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+
+const PORT = process.env.PORT || 8080;
+const TOKEN = process.env.APP_TOKEN || "cits-admin";
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
+
+function loadData() {
+  try {
+    const d = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    return {
+      trainees: d.trainees || [],
+      attendance: d.attendance || [],
+      holidays: d.holidays || [],
+      users: d.users || [],
+    };
+  } catch (e) {
+    return { trainees: [], attendance: [], holidays: [], users: [] };
+  }
+}
+
+let data = loadData();
+
+function saveData() {
+  fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+}
+
+function json(res, code, obj) {
+  res.writeHead(code, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type, X-Auth-Token",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  });
+  res.end(JSON.stringify(obj));
+}
+
+function authorized(req) {
+  return (req.headers["x-auth-token"] || "") === TOKEN;
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (c) => {
+      raw += c;
+      if (raw.length > 8 * 1024 * 1024) reject(new Error("body too large"));
+    });
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (e) {
+        reject(e);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function upsert(list, item, key) {
+  const i = list.findIndex((x) => x[key] === item[key]);
+  if (i >= 0) list[i] = Object.assign({}, list[i], item);
+  else list.push(item);
+}
+
+// ------------------------------------------------------- dates & holidays
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function dayOfWeek(dateStr) {
+  return new Date(dateStr + "T00:00:00Z").getUTCDay(); // 0 = Sunday, 6 = Saturday
+}
+
+function holidaySet() {
+  return new Set(data.holidays.map((h) => h.date));
+}
+
+/** CITS: 5-din hafta (Mon-Fri). Saturday/Sunday + CNDGT holidays off. */
+function isWorkingDay(dateStr, holidays) {
+  if (holidays.has(dateStr)) return false;
+  const d = dayOfWeek(dateStr);
+  return d !== 0 && d !== 6;
+}
+
+function workingDays(month, holidays) {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const today = todayIso();
+  let count = 0;
+  for (let d = 1; d <= last; d++) {
+    const key = `${month}-${String(d).padStart(2, "0")}`;
+    if (key > today) break;
+    if (isWorkingDay(key, holidays)) count++;
+  }
+  return count;
+}
+
+// ---------------------------------------------------------------- summary
+
+function summary(month) {
+  const hol = holidaySet();
+  const wd = workingDays(month, hol);
+  const holCount = data.holidays.filter((h) => (h.date || "").startsWith(month)).length;
+
+  return data.trainees
+    .filter((t) => t.active !== false)
+    .map((t) => {
+      const recs = data.attendance.filter(
+        (r) => r.traineeId === t.id && (r.date || "").startsWith(month)
+      );
+      const present = recs.filter((r) => r.status === "PRESENT").length;
+      const half = recs.filter((r) => r.status === "HALF_DAY").length;
+      const leaveUsed =
+        recs.filter((r) => r.status === "LEAVE").reduce((s, r) => s + (r.leaveDays || 1), 0) +
+        half * 0.5;
+      const total = t.totalLeaveDays == null ? 12 : t.totalLeaveDays;
+      const absent = Math.max(0, wd - present - half - leaveUsed);
+      return {
+        name: t.name,
+        roll: t.roll || "",
+        email: t.email || "",
+        present,
+        absent,
+        halfDays: half,
+        leaveUsed,
+        leaveRemaining: Math.max(0, total - leaveUsed),
+        workingDays: wd,
+        holidays: holCount,
+      };
+    });
+}
+
+// --------------------------------------------------------------- dashboard
+
+function dashboardHtml() {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CITS Attendance - Admin</title>
+<style>
+ :root{--navy:#0F4C81;--green:#2E7D32;--red:#C62828;--amber:#EF6C00}
+ body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F7F9FC;color:#111}
+ header{background:var(--navy);color:#fff;padding:16px 20px}
+ header h1{margin:0;font-size:18px}
+ header p{margin:4px 0 0;font-size:12px;opacity:.85}
+ .wrap{max-width:980px;margin:0 auto;padding:16px}
+ .card{background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:14px}
+ .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+ input,button{font-size:14px;padding:9px 12px;border-radius:8px;border:1px solid #cfd8e3}
+ button{background:var(--navy);color:#fff;border:none;cursor:pointer}
+ button.ghost{background:#eef2f7;color:#0F4C81}
+ table{width:100%;border-collapse:collapse;font-size:13px}
+ th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #eef2f7}
+ th{color:#5b6b7c;font-weight:600;font-size:12px}
+ .p{color:var(--green);font-weight:600}.a{color:var(--red);font-weight:600}
+ .l{color:var(--amber);font-weight:600}
+ .muted{color:#7b8794;font-size:12px}
+ h3{margin:0 0 10px;font-size:15px}
+</style></head>
+<body>
+<header><h1>CITS Attendance - Admin</h1><p>5-din hafta (Mon-Fri) + CNDGT holidays | trainee hazri, leave balance, in/out time</p></header>
+<div class="wrap">
+  <div class="card">
+    <div class="row">
+      <input id="token" placeholder="Server token" style="flex:1;min-width:180px">
+      <input id="month" placeholder="YYYY-MM" style="width:130px">
+      <button onclick="load()">Dekho</button>
+    </div>
+    <p class="muted" id="msg">Token daalkar "Dekho" dabaiye.</p>
+  </div>
+
+  <div class="card"><h3>Aaj ki hazri</h3>
+    <table><thead><tr><th>Trainee</th><th>Status</th><th>In</th><th>Out</th></tr></thead>
+    <tbody id="today"><tr><td colspan="4" class="muted">Data nahi</td></tr></tbody></table>
+  </div>
+
+  <div class="card"><h3>Monthly summary</h3>
+    <table><thead><tr><th>Trainee</th><th>Present</th><th>Absent</th><th>Half</th><th>Leave liye</th><th>Leave bache</th><th>Working days</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="7" class="muted">Data nahi</td></tr></tbody></table>
+  </div>
+
+  <div class="card"><h3>CNDGT holidays</h3>
+    <div class="row" style="margin-bottom:10px">
+      <input id="hdate" placeholder="YYYY-MM-DD" style="width:150px">
+      <input id="hname" placeholder="Holiday ka naam" style="flex:1;min-width:160px">
+      <button onclick="addHoliday()">Add</button>
+    </div>
+    <table><thead><tr><th>Date</th><th>Naam</th><th></th></tr></thead>
+    <tbody id="holidays"><tr><td colspan="3" class="muted">Data nahi</td></tr></tbody></table>
+  </div>
+</div>
+<script>
+document.getElementById('month').value = new Date().toISOString().slice(0,7);
+function tok(){ return document.getElementById('token').value.trim(); }
+async function api(path, opts){
+  const o = Object.assign({headers:{'X-Auth-Token':tok(),'Content-Type':'application/json'}}, opts||{});
+  const r = await fetch(path, o);
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
+}
+async function load(){
+  const msg = document.getElementById('msg');
+  try{
+    const month = document.getElementById('month').value.trim();
+    const t = await api('/api/today');
+    document.getElementById('today').innerHTML = t.rows.length ? t.rows.map(r=>
+      '<tr><td>'+esc(r.name)+'</td><td class="'+(r.status==='PRESENT'?'p':r.status==='ABSENT'?'a':'l')+'">'+
+      esc(r.status)+'</td><td>'+(r.inTime||'--:--')+'</td><td>'+(r.outTime||'--:--')+'</td></tr>').join('')
+      : '<tr><td colspan="4" class="muted">Aaj ka data nahi</td></tr>';
+
+    const s = await api('/api/summary?month='+encodeURIComponent(month));
+    document.getElementById('rows').innerHTML = s.rows.length ? s.rows.map(r=>
+      '<tr><td>'+esc(r.name)+'<div class="muted">'+esc(r.roll||'')+'</div></td>'+
+      '<td class="p">'+r.present+'</td><td class="a">'+r.absent+'</td><td>'+r.halfDays+'</td>'+
+      '<td class="l">'+r.leaveUsed+'</td><td>'+r.leaveRemaining+'</td><td>'+r.workingDays+'</td></tr>').join('')
+      : '<tr><td colspan="7" class="muted">Koi trainee nahi</td></tr>';
+
+    await loadHolidays();
+    msg.textContent = 'Loaded: '+s.rows.length+' trainees | '+month+' me '+s.rows[0]?.holidays||0;
+    msg.textContent = 'Loaded: '+s.rows.length+' trainees, '+t.rows.length+' records aaj';
+  }catch(e){ msg.textContent = 'Error: '+e.message+' (token check karo)'; }
+}
+async function loadHolidays(){
+  const h = await api('/api/holidays');
+  document.getElementById('holidays').innerHTML = h.holidays.length ? h.holidays.map(x=>
+    '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td>'+
+    '<td><button class="ghost" onclick="delHoliday(\\''+x.date+'\\')">Hatao</button></td></tr>').join('')
+    : '<tr><td colspan="3" class="muted">Koi holiday nahi</td></tr>';
+}
+async function addHoliday(){
+  const date = document.getElementById('hdate').value.trim();
+  const name = document.getElementById('hname').value.trim();
+  try{
+    await api('/api/holidays', {method:'POST', body: JSON.stringify({action:'add', date, name})});
+    document.getElementById('hdate').value=''; document.getElementById('hname').value='';
+    await loadHolidays();
+  }catch(e){ alert('Holiday add nahi hui: '+e.message); }
+}
+async function delHoliday(date){
+  try{ await api('/api/holidays', {method:'POST', body: JSON.stringify({action:'remove', date})}); await loadHolidays(); }
+  catch(e){ alert('Hata nahi paye: '+e.message); }
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+load();
+</script>
+</body></html>`;
+}
+
+// ------------------------------------------------------------------ routes
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  const p = url.pathname;
+
+  if (req.method === "OPTIONS") return json(res, 200, { ok: true });
+
+  if (req.method === "GET" && (p === "/" || p === "/index.html")) {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    return res.end(dashboardHtml());
+  }
+
+  if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
+
+  if (req.method === "GET" && p === "/api/state") {
+    return json(res, 200, data);
+  }
+
+  if (req.method === "GET" && p === "/api/summary") {
+    const month = url.searchParams.get("month") || todayIso().slice(0, 7);
+    return json(res, 200, { month, rows: summary(month) });
+  }
+
+  if (req.method === "GET" && p === "/api/holidays") {
+    return json(res, 200, { holidays: data.holidays.slice().sort((a, b) => a.date.localeCompare(b.date)) });
+  }
+
+  if (req.method === "POST" && p === "/api/holidays") {
+    try {
+      const body = await readBody(req);
+      const date = (body.date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(res, 400, { error: "date YYYY-MM-DD me do" });
+      if (body.action === "remove") {
+        data.holidays = data.holidays.filter((h) => h.date !== date);
+      } else {
+        data.holidays = data.holidays.filter((h) => h.date !== date);
+        data.holidays.push({ date, name: body.name || "Holiday" });
+        data.holidays.sort((a, b) => a.date.localeCompare(b.date));
+      }
+      saveData();
+      return json(res, 200, { ok: true, holidays: data.holidays });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "GET" && p === "/api/today") {
+    const today = todayIso();
+    const hol = holidaySet();
+    const holiday = data.holidays.find((h) => h.date === today);
+    const working = isWorkingDay(today, hol);
+    const rows = data.trainees
+      .filter((t) => t.active !== false)
+      .map((t) => {
+        const r = data.attendance.find((x) => x.traineeId === t.id && x.date === today);
+        let status;
+        if (r) status = r.status;
+        else if (holiday) status = "HOLIDAY";
+        else if (!working) status = "WEEKLY OFF";
+        else status = "ABSENT";
+        return {
+          name: t.name,
+          status,
+          inTime: r ? r.inTime : null,
+          outTime: r ? r.outTime : null,
+        };
+      });
+    return json(res, 200, {
+      date: today,
+      holiday: holiday ? holiday.name : null,
+      workingDay: working,
+      rows,
+    });
+  }
+
+  if (req.method === "POST" && p === "/api/sync") {
+    try {
+      const body = await readBody(req);
+      (body.trainees || []).forEach((t) => upsert(data.trainees, t, "id"));
+      (body.attendance || []).forEach((r) => upsert(data.attendance, r, "id"));
+      (body.holidays || []).forEach((h) => {
+        if (!data.holidays.some((x) => x.date === h.date)) data.holidays.push(h);
+      });
+      data.holidays.sort((a, b) => a.date.localeCompare(b.date));
+      if (body.user && body.user.email) {
+        upsert(data.users, Object.assign({ lastSeen: new Date().toISOString() }, body.user), "email");
+      }
+      saveData();
+      return json(res, 200, {
+        ok: true,
+        trainees: data.trainees.length,
+        attendance: data.attendance.length,
+        holidays: data.holidays.length,
+      });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  return json(res, 404, { error: "not found" });
+});
+
+server.listen(PORT, () => {
+  console.log(`CITS Attendance server chal raha hai: http://localhost:${PORT}`);
+  console.log(`Token: ${TOKEN}`);
+});
