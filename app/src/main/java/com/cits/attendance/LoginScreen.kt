@@ -48,7 +48,7 @@ object AppColors {
     val Bg = Color(0xFFF7F9FC)
 }
 
-const val BUILD_STAMP = "v1.3 build 2026-12-04"
+const val BUILD_STAMP = "v1.4 build 2026-12-04"
 
 /** Logo tile - har logo ek halke box me, taaki row saaf lage. */
 @Composable
