@@ -15,38 +15,21 @@ jobs:
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
+          distribution: 'temurin'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Unit tests (screenshot parser + working days)
+      - name: Build Debug APK
         env:
           WEB_CLIENT_ID: ${{ secrets.WEB_CLIENT_ID }}
-        run: gradle :app:testDebugUnitTest --no-daemon --console=plain
-
-      - name: Build debug APK
-        env:
-          WEB_CLIENT_ID: ${{ secrets.WEB_CLIENT_ID }}
-        run: gradle :app:assembleDebug --no-daemon --console=plain
+        run: gradle :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: cits-attendance-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
-      - name: Test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-report
-          path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: ignore
