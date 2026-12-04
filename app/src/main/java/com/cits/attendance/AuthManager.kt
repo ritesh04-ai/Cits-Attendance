@@ -4,54 +4,58 @@ import android.content.Context
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.tasks.await
 
-/**
- * Google Sign-In via Android Credential Manager.
- *
- * WEB_CLIENT_ID build me daalna hota hai (Google Cloud Console -> OAuth client ID -> Web application).
- * CI me GitHub secret `WEB_CLIENT_ID` se aata hai, local build me gradle.properties se.
- */
 class AuthManager(private val context: Context) {
 
     class SignInCancelled : Exception("Sign-in cancel ho gaya")
 
     suspend fun signIn(): AppUser {
-        if (BuildConfig.WEB_CLIENT_ID.isBlank() || BuildConfig.WEB_CLIENT_ID.startsWith("PUT_YOUR")) {
-            throw IllegalStateException(
-                "Google client ID set nahi hai. README ka 'Google login setup' step dekho."
-            )
-        }
+        if (!FirebaseConfig.isConfigured) throw IllegalStateException("Firebase configure nahi hai")
+        if (FirebaseConfig.webClientId.isBlank()) throw IllegalStateException("Web client ID nahi mila")
 
-        val credentialManager = CredentialManager.create(context)
-        val googleIdOption = GetGoogleIdOption.Builder()
+        val option = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(BuildConfig.WEB_CLIENT_ID)
+            .setServerClientId(FirebaseConfig.webClientId)
             .setAutoSelectEnabled(false)
             .build()
 
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
-
-        val response = try {
-            credentialManager.getCredential(context, request)
+        val google = try {
+            val res = CredentialManager.create(context)
+                .getCredential(
+                    context,
+                    GetCredentialRequest.Builder().addCredentialOption(option).build()
+                )
+            GoogleIdTokenCredential.createFrom(res.credential.data)
         } catch (e: GetCredentialCancellationException) {
             throw SignInCancelled()
-        } catch (e: GetCredentialException) {
-            throw IllegalStateException(e.message ?: "Google sign-in fail ho gaya")
+        } catch (e: Exception) {
+            throw IllegalStateException(e.message ?: "Google sign-in fail")
         }
 
-        val credential = response.credential
-        val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
-        val email = googleCredential.id
-        val name = googleCredential.displayName ?: email.substringBefore("@")
+        val result = FirebaseAuth.getInstance()
+            .signInWithCredential(GoogleAuthProvider.getCredential(google.idToken, null))
+            .await()
+
+        val u = result.user
+        val email = u?.email ?: google.id
         return AppUser(
             email = email,
-            name = name,
-            photoUrl = googleCredential.profilePictureUri?.toString() ?: "",
+            name = u?.displayName ?: google.displayName ?: email.substringBefore("@"),
+            photoUrl = u?.photoUrl?.toString() ?: ""
         )
+    }
+
+    suspend fun currentIdToken(): String? =
+        runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+
+    fun signOut() {
+        runCatching { FirebaseAuth.getInstance().signOut() }
     }
 }
