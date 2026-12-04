@@ -114,6 +114,58 @@ function workingDays(month, holidays) {
   return count;
 }
 
+
+// ------------------------------------------------------- web login (Google)
+
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "riteshsayam7@gmail.com")
+  .split(",")
+  .map((x) => x.trim().toLowerCase())
+  .filter(Boolean);
+
+/** Google ID token ko Google ke tokeninfo endpoint se verify karta hai. */
+async function verifyGoogleToken(idToken) {
+  const url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken);
+  let r;
+  try {
+    r = await fetch(url, { method: "GET" });
+  } catch (e) {
+    throw new Error("Google se baat nahi ho payi - server ka internet check karo");
+  }
+  if (!r.ok) throw new Error("Google token verify nahi hua (expired ya galat)");
+  const info = await r.json();
+  if (String(info.email_verified) !== "true") throw new Error("Email verified nahi hai");
+  const expected = process.env.GOOGLE_CLIENT_ID;
+  if (expected && info.aud !== expected) throw new Error("Client ID match nahi kiya");
+  if (!info.email) throw new Error("Token me email nahi mila");
+  return { email: String(info.email).toLowerCase(), name: info.name || info.email };
+}
+
+/** Aaj ki hazri ke rows (dashboard aur API dono ke liye). */
+function todayRows() {
+  const today = todayIso();
+  const hol = holidaySet();
+  const holiday = data.holidays.find((h) => h.date === today);
+  const working = isWorkingDay(today, hol);
+  return data.trainees
+    .filter((t) => t.active !== false)
+    .map((t) => {
+      const r = data.attendance.find((x) => x.traineeId === t.id && x.date === today);
+      let status;
+      if (r) status = r.status;
+      else if (holiday) status = "HOLIDAY";
+      else if (!working) status = "WEEKLY OFF";
+      else status = "ABSENT";
+      return {
+        name: t.name,
+        roll: t.roll || "",
+        email: t.email || "",
+        status,
+        inTime: r ? r.inTime : null,
+        outTime: r ? r.outTime : null,
+      };
+    });
+}
+
 // ---------------------------------------------------------------- summary
 
 function summary(month) {
@@ -278,6 +330,61 @@ const server = http.createServer(async (req, res) => {
     return res.end(dashboardHtml());
   }
 
+  if (req.method === "POST" && p === "/api/web-login") {
+    try {
+      const authHeader = req.headers["authorization"] || "";
+      const idToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+      if (!idToken) return json(res, 401, { error: "Google id token chahiye" });
+      const guser = await verifyGoogleToken(idToken);
+      const month = url.searchParams.get("month") || todayIso().slice(0, 7);
+      const isAdmin = ADMIN_EMAILS.includes(guser.email);
+
+      if (isAdmin) {
+        return json(res, 200, {
+          role: "admin",
+          user: guser,
+          month,
+          rows: summary(month),
+          today: todayRows(),
+          holidays: data.holidays,
+        });
+      }
+
+      const trainee = data.trainees.find(
+        (t) => (t.email || "").toLowerCase() === guser.email
+      );
+      if (!trainee) {
+        return json(res, 200, {
+          role: "trainee",
+          user: guser,
+          linked: false,
+          month,
+          rows: [],
+          today: [],
+          holidays: data.holidays,
+        });
+      }
+      const all = summary(month).filter((r) => r.name === trainee.name);
+      const todayAll = todayRows().filter((r) => r.name === trainee.name);
+      return json(res, 200, {
+        role: "trainee",
+        user: guser,
+        linked: true,
+        month,
+        rows: all,
+        today: todayAll,
+        holidays: data.holidays,
+      });
+    } catch (e) {
+      return json(res, 401, { error: e.message });
+    }
+  }
+
+  // Holiday list public hai - website bina login dikhati hai
+  if (req.method === "GET" && p === "/api/holidays") {
+    return json(res, 200, { holidays: data.holidays.slice().sort((a, b) => a.date.localeCompare(b.date)) });
+  }
+
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
 
   if (req.method === "GET" && p === "/api/state") {
@@ -287,10 +394,6 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && p === "/api/summary") {
     const month = url.searchParams.get("month") || todayIso().slice(0, 7);
     return json(res, 200, { month, rows: summary(month) });
-  }
-
-  if (req.method === "GET" && p === "/api/holidays") {
-    return json(res, 200, { holidays: data.holidays.slice().sort((a, b) => a.date.localeCompare(b.date)) });
   }
 
   if (req.method === "POST" && p === "/api/holidays") {
@@ -314,30 +417,12 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && p === "/api/today") {
     const today = todayIso();
-    const hol = holidaySet();
     const holiday = data.holidays.find((h) => h.date === today);
-    const working = isWorkingDay(today, hol);
-    const rows = data.trainees
-      .filter((t) => t.active !== false)
-      .map((t) => {
-        const r = data.attendance.find((x) => x.traineeId === t.id && x.date === today);
-        let status;
-        if (r) status = r.status;
-        else if (holiday) status = "HOLIDAY";
-        else if (!working) status = "WEEKLY OFF";
-        else status = "ABSENT";
-        return {
-          name: t.name,
-          status,
-          inTime: r ? r.inTime : null,
-          outTime: r ? r.outTime : null,
-        };
-      });
     return json(res, 200, {
       date: today,
       holiday: holiday ? holiday.name : null,
-      workingDay: working,
-      rows,
+      workingDay: isWorkingDay(today, holidaySet()),
+      rows: todayRows(),
     });
   }
 
