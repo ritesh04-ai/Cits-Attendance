@@ -14,11 +14,11 @@ val webClientId: String = (project.findProperty("WEB_CLIENT_ID") as String?)
     ?:"525405795514-o47h41k3e7pl8gsqiv14f7ts3ngth2sj.apps.googleusercontent.com"
 
 android {
-    namespace = "com.cits.attendance"
+    namespace = "com.cits.attandance"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.cits.attendance"
+        applicationId = "com.cits.attandance"
         minSdk = 24
         targetSdk = 34
         versionCode = 3
