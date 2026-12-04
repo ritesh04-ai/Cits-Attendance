@@ -3,13 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
 // Google Sign-In ke liye Web client ID.
 // Local: gradle.properties me WEB_CLIENT_ID=xxxx (ya -PWEB_CLIENT_ID=xxxx)
 // CI: GitHub secret WEB_CLIENT_ID se aata hai (workflow dekho)
 val webClientId: String = (project.findProperty("WEB_CLIENT_ID") as String?)
     ?: System.getenv("WEB_CLIENT_ID")
-    ?: "PUT_YOUR_WEB_CLIENT_ID_HERE"
+    ?:"525405795514-o47h41k3e7pl8gsqiv14f7ts3ngth2sj.apps.googleusercontent.com"
 
 android {
     namespace = "com.cits.attendance"
@@ -69,7 +71,9 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth-ktx")
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
