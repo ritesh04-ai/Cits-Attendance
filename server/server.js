@@ -17,9 +17,13 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const PORT = process.env.PORT || 8080;
-const TOKEN = process.env.APP_TOKEN || "cits-admin";
+const TOKEN = process.env.APP_TOKEN || "";
+if (TOKEN.length < 32) {
+  throw new Error("APP_TOKEN must be set and contain at least 32 characters.");
+}
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 
 function loadData() {
@@ -30,9 +34,10 @@ function loadData() {
       attendance: d.attendance || [],
       holidays: d.holidays || [],
       users: d.users || [],
+      registrations: d.registrations || [],
     };
   } catch (e) {
-    return { trainees: [], attendance: [], holidays: [], users: [] };
+    return { trainees: [], attendance: [], holidays: [], users: [], registrations: [] };
   }
 }
 
@@ -83,7 +88,12 @@ function upsert(list, item, key) {
 // ------------------------------------------------------- dates & holidays
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  // Attendance dates follow India local time, not the server's UTC date.
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type) => parts.find((x) => x.type === type).value;
+  return part("year") + "-" + part("month") + "-" + part("day");
 }
 
 function dayOfWeek(dateStr) {
@@ -135,7 +145,8 @@ async function verifyGoogleToken(idToken) {
   const info = await r.json();
   if (String(info.email_verified) !== "true") throw new Error("Email verified nahi hai");
   const expected = process.env.GOOGLE_CLIENT_ID;
-  if (expected && info.aud !== expected) throw new Error("Client ID match nahi kiya");
+  if (!expected) throw new Error("Server par GOOGLE_CLIENT_ID configure nahi hai");
+  if (info.aud !== expected) throw new Error("Client ID match nahi kiya");
   if (!info.email) throw new Error("Token me email nahi mila");
   return { email: String(info.email).toLowerCase(), name: info.name || info.email };
 }
@@ -172,7 +183,8 @@ function todayRows() {
 let nodemailer = null;
 try { nodemailer = require("nodemailer"); } catch (e) { /* optional */ }
 
-const pendingOtps = new Map(); // email -> { otp, exp, payload }
+const pendingOtps = new Map(); // email -> { otp, exp, payload, attempts }
+const otpSendTimes = new Map(); // email -> last send timestamp
 
 function smtpReady() {
   return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
@@ -292,7 +304,7 @@ function dashboardHtml() {
   </div>
 </div>
 <script>
-document.getElementById('month').value = new Date().toISOString().slice(0,7);
+document.getElementById('month').value = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit'}).format(new Date());
 function tok(){ return document.getElementById('token').value.trim(); }
 async function api(path, opts){
   const o = Object.assign({headers:{'X-Auth-Token':tok(),'Content-Type':'application/json'}}, opts||{});
@@ -318,7 +330,6 @@ async function load(){
       : '<tr><td colspan="7" class="muted">Koi trainee nahi</td></tr>';
 
     await loadHolidays();
-    msg.textContent = 'Loaded: '+s.rows.length+' trainees | '+month+' me '+s.rows[0]?.holidays||0;
     msg.textContent = 'Loaded: '+s.rows.length+' trainees, '+t.rows.length+' records aaj';
   }catch(e){ msg.textContent = 'Error: '+e.message+' (token check karo)'; }
 }
@@ -439,12 +450,16 @@ const server = http.createServer(async (req, res) => {
       if (regs.some((r) => r.email === email)) return json(res, 409, { error: "Is email se registration pehle ho chuka hai" });
       if (regs.some((r) => r.mobile === mobile)) return json(res, 409, { error: "Is mobile number se registration pehle ho chuka hai" });
 
-      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      const lastSent = otpSendTimes.get(email) || 0;
+      if (Date.now() - lastSent < 60 * 1000) return json(res, 429, { error: "OTP dobara bhejne se pehle 1 minute rukhein" });
+      const otp = String(crypto.randomInt(100000, 1000000));
       pendingOtps.set(email, {
         otp: otp,
         exp: Date.now() + 10 * 60 * 1000,
+        attempts: 0,
         payload: { name, address, citsRegNo: citsNo, mobile, email, trade, gender },
       });
+      otpSendTimes.set(email, Date.now());
 
       try {
         await sendEmailOtp(email, otp);
@@ -466,7 +481,12 @@ const server = http.createServer(async (req, res) => {
       const entry = pendingOtps.get(email);
       if (!entry) return json(res, 400, { error: "Pehle OTP bhejo" });
       if (Date.now() > entry.exp) { pendingOtps.delete(email); return json(res, 400, { error: "OTP expire ho gaya, dobara bhejo" }); }
-      if (entry.otp !== otp) return json(res, 400, { error: "OTP galat hai" });
+      if (entry.attempts >= 5) { pendingOtps.delete(email); return json(res, 429, { error: "OTP attempts limit poori ho gayi. Naya OTP mangayein." }); }
+      if (entry.otp !== otp) {
+        entry.attempts += 1;
+        if (entry.attempts >= 5) pendingOtps.delete(email);
+        return json(res, 400, { error: "OTP galat hai" });
+      }
 
       const regs = data.registrations || (data.registrations = []);
       const rec = Object.assign({}, entry.payload, {
@@ -575,5 +595,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`CITS Attendance server chal raha hai: http://localhost:${PORT}`);
-  console.log(`Token: ${TOKEN}`);
+  console.log("Authentication token configured.");
 });
