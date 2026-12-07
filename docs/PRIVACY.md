@@ -55,4 +55,4 @@ children.
 ## Contact
 
 For any question about this policy or your data, contact:
-riteshsayam7@gmail.com
+riteshsayam2004@gmail.com
