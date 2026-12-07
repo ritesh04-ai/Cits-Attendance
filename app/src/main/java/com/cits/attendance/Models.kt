@@ -5,6 +5,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 enum class DayStatus { PRESENT, ABSENT, LEAVE, HALF_DAY }
 
@@ -183,7 +186,7 @@ object Dates {
     private val iso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     private val display = SimpleDateFormat("dd MMM yyyy", Locale.US)
 
-    fun todayIso(): String = iso.format(Date())
+    fun todayIso(): String = LocalDate.now(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ISO_LOCAL_DATE)
 
     fun monthOf(dateIso: String): String = dateIso.take(7)
 
@@ -212,17 +215,13 @@ object Dates {
         return SimpleDateFormat("yyyy-MM", Locale.US).format(cal.time)
     }
 
-    fun isValidIso(dateIso: String): Boolean {
-        if (!Regex("""\d{4}-\d{2}-\d{2}""").matches(dateIso)) return false
-        val f = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
-        return runCatching { f.parse(dateIso) }.getOrNull() != null
-    }
+    fun isValidIso(dateIso: String): Boolean =
+        runCatching { LocalDate.parse(dateIso, DateTimeFormatter.ISO_LOCAL_DATE) }.isSuccess
 
-    private fun dayOfWeek(dateIso: String): Int {
-        val cal = Calendar.getInstance()
-        cal.time = iso.parse(dateIso) ?: return Calendar.SUNDAY
-        return cal.get(Calendar.DAY_OF_WEEK)
-    }
+    // java.time uses ISO weekday numbering: Monday=1 ... Sunday=7.
+    private fun dayOfWeek(dateIso: String): Int =
+        runCatching { LocalDate.parse(dateIso, DateTimeFormatter.ISO_LOCAL_DATE).dayOfWeek.value }
+            .getOrDefault(7)
 
     /**
      * CITS me hafta 5 din ka hai (Mon-Fri). Saturday aur Sunday off,
@@ -231,7 +230,7 @@ object Dates {
     fun isWorkingDay(dateIso: String, holidays: Set<String>): Boolean {
         if (holidays.contains(dateIso)) return false
         val dow = dayOfWeek(dateIso)
-        return dow != Calendar.SUNDAY && dow != Calendar.SATURDAY
+        return dow in 1..5
     }
 
     /** from..to (dono inclusive) ke beech working days. Aaj ki date se koi lena-dena nahi. */
@@ -248,12 +247,11 @@ object Dates {
         return count
     }
 
-    private fun nextDay(dateIso: String): String {
-        val cal = Calendar.getInstance()
-        cal.time = iso.parse(dateIso) ?: return dateIso
-        cal.add(Calendar.DAY_OF_MONTH, 1)
-        return iso.format(cal.time)
-    }
+    private fun nextDay(dateIso: String): String =
+        runCatching {
+            LocalDate.parse(dateIso, DateTimeFormatter.ISO_LOCAL_DATE)
+                .plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        }.getOrDefault(dateIso)
 
     /** Mahine ke working days, aaj tak (future din count nahi hote). */
     fun workingDays(month: String, uptoIso: String, holidays: Set<String>): Int {
