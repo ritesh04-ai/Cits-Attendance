@@ -570,6 +570,14 @@ async function loadHolidays(){
 }
 
 /* ---------------- firebase auth ---------------- */
+async function waitForFB(){
+  for (let i = 0; i < 60; i++){
+    if (window.FBReady) return await window.FBReady;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("Firebase script load nahi hui - page reload karo");
+}
+
 async function initFirebase(){
   const btn = $('gbtn');
   if (!CONFIG.fb.apiKey || !CONFIG.fb.projectId || !CONFIG.fb.appId){
@@ -578,7 +586,7 @@ async function initFirebase(){
     return;
   }
   try{
-    const FB = await window.FBReady;
+    const FB = await waitForFB();
     if (!FB.init(CONFIG.fb)) throw new Error('Firebase config adhoora hai');
     btn.innerHTML = '<button class="btn btn-primary" onclick="signInWithGoogle()">Sign in with Google</button>';
     $('loginMsg').textContent = '';
@@ -592,7 +600,7 @@ async function initFirebase(){
 async function signInWithGoogle(){
   try{
     $('loginMsg').textContent = 'Google window khul rahi hai...';
-    const FB = await window.FBReady;
+    const FB = await waitForFB();
     const token = await FB.signIn();
     ID_TOKEN = token;
     LS.set('cits_token', token);
@@ -608,7 +616,7 @@ function logout(){
   LS.del('cits_token');
   $('dashView').classList.add('hide');
   $('loginView').classList.remove('hide');
-  window.FBReady.then(FB => { try { FB.signOut() } catch(e){} });
+  if (window.FBReady) window.FBReady.then(FB => { try { FB.signOut() } catch(e){} });
 }
 
 /* ---------------- dashboard ---------------- */
@@ -910,8 +918,9 @@ async function saveImported(){
 }
 
 /* ---------------- boot ---------------- */
-initFirebase();
 loadHolidays();
+if (document.readyState === "complete") initFirebase();
+else window.addEventListener("load", initFirebase);
 </script>
 </body>
 </html>
