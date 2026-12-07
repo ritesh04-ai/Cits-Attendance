@@ -59,7 +59,7 @@ const val BUILD_STAMP = "v1.5 build 2026-12-07"
 private fun LogoBadge(resId: Int, label: String) {
     Box(
         Modifier
-            .size(width = 58.dp, height = 46.dp)
+            .size(width = 46.dp, height = 38.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFFF4F7FA)),
         contentAlignment = Alignment.Center
@@ -68,7 +68,7 @@ private fun LogoBadge(resId: Int, label: String) {
             painter = painterResource(id = resId),
             contentDescription = label,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size(width = 48.dp, height = 38.dp)
+            modifier = Modifier.size(width = 38.dp, height = 30.dp)
         )
     }
 }
@@ -77,7 +77,7 @@ private fun LogoBadge(resId: Int, label: String) {
 private fun CitsBadge() {
     Box(
         Modifier
-            .size(width = 58.dp, height = 46.dp)
+            .size(width = 46.dp, height = 38.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(AppColors.Navy),
         contentAlignment = Alignment.Center
@@ -86,7 +86,7 @@ private fun CitsBadge() {
             Text(
                 "CITS",
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.4.sp
             )
@@ -127,7 +127,7 @@ fun LoginScreen(vm: AppViewModel) {
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             LogoBadge(R.drawable.dgt_logo, "DGT")
             LogoBadge(R.drawable.iti_logo, "ITI")
@@ -135,7 +135,7 @@ fun LoginScreen(vm: AppViewModel) {
             LogoBadge(R.drawable.kaushal_bharat_logo, "Kaushal Bharat")
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(20.dp))
 
         Text(
             "CITS Attendance",
@@ -152,7 +152,7 @@ fun LoginScreen(vm: AppViewModel) {
             textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(24.dp))
 
         if (loading) {
             CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
