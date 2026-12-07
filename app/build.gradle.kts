@@ -15,20 +15,36 @@ val webClientId: String = (project.findProperty("WEB_CLIENT_ID") as String?)
 
 android {
     namespace = "com.cits.attendance"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cits.attendance"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 3
-        versionName = "1.4"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "1.5"
         buildConfigField("String", "WEB_CLIENT_ID", "\"$webClientId\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("KEYSTORE_FILE") ?: ""
+            if (ksPath.isNotBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("KEY_ALIAS") ?: "cits"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            val ksPath = System.getenv("KEYSTORE_FILE") ?: ""
+            if (ksPath.isNotBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
