@@ -72,11 +72,11 @@ Zero dependency — sirf Node.js 18+:
 
 ```bash
 cd server
-APP_TOKEN=mera-token node server.js
+APP_TOKEN="kam-se-kam-32-characters-ka-random-secret" GOOGLE_CLIENT_ID="xxxxx.apps.googleusercontent.com" node server.js
 # browser: http://localhost:8080
 ```
 
-Render / Railway / VPS par `server/` folder daal do (`node server.js`, env `APP_TOKEN`).
+Render / Railway / VPS par `server/` folder deploy karo aur environment variables set karo: `APP_TOKEN` (kam-se-kam 32 characters ka unique random secret), `GOOGLE_CLIENT_ID` (Google OAuth Web Client ID), aur `ADMIN_EMAILS` (comma-separated admin emails). `APP_TOKEN` set na ho ya 32 characters se chhota ho to server start nahi hoga. `GOOGLE_CLIENT_ID` missing/mismatch hone par Google web login reject hoga. Data `server/data.json` me save hota hai.
 Data `server/data.json` me save hota hai.
 
 Dashboard me: aaj ki hazri, monthly summary (working days + holidays ke saath),
