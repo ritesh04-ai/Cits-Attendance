@@ -81,6 +81,10 @@ object AttendanceParser {
                 }
                 inMatch != null -> acc.inT = firstTimeAfter(line, inMatch.range.first) ?: times.first()
                 outMatch != null -> acc.outT = firstTimeAfter(line, outMatch.range.first) ?: times.last()
+                times.size >= 2 -> {
+                    if (acc.inT == null) acc.inT = times.first()
+                    if (acc.outT == null) acc.outT = times.last()
+                }
                 acc.inT == null -> acc.inT = times.first()
                 acc.outT == null -> acc.outT = times.last()
             }
