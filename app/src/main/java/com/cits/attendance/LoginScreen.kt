@@ -1,5 +1,6 @@
 package com.cits.attendance
 
+import android.app.Activity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,11 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,13 +53,12 @@ object AppColors {
     val Bg = Color(0xFFF7F9FC)
 }
 
-const val BUILD_STAMP = "v1.4 build 2026-12-04"
+const val BUILD_STAMP = "v1.5 build 2026-12-07"
 
-/** Logo tile - har logo ek halke box me, taaki row saaf lage. */
 @Composable
-private fun LogoBadge(resId: Int, label: String, modifier: Modifier = Modifier) {
+private fun LogoBadge(resId: Int, label: String) {
     Box(
-        modifier
+        Modifier
             .size(width = 58.dp, height = 46.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFFF4F7FA)),
@@ -69,7 +73,6 @@ private fun LogoBadge(resId: Int, label: String, modifier: Modifier = Modifier) 
     }
 }
 
-/** CITS ka monogram badge (official logo file milne par res/drawable se replace kar sakte hain). */
 @Composable
 private fun CitsBadge() {
     Box(
@@ -95,10 +98,23 @@ private fun CitsBadge() {
 @Composable
 fun LoginScreen(vm: AppViewModel) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val scope = rememberCoroutineScope()
     val auth = remember { AuthManager(context) }
-    var error by remember { mutableStateOf("") }
+    val phoneAuth = remember { if (activity != null) PhoneAuth(activity) else null }
+
+    var phoneMode by remember { mutableStateOf(false) }
+    var phone by remember { mutableStateOf("") }
+    var otp by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var info by remember { mutableStateOf("") }
+
+    fun finishSignIn(user: AppUser) {
+        loading = false
+        vm.signIn(user)
+    }
 
     Column(
         Modifier
@@ -109,7 +125,6 @@ fun LoginScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // DGT | ITI | CITS | Kaushal Bharat
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -120,7 +135,7 @@ fun LoginScreen(vm: AppViewModel) {
             LogoBadge(R.drawable.kaushal_bharat_logo, "Kaushal Bharat")
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(26.dp))
 
         Text(
             "CITS Attendance",
@@ -137,24 +152,24 @@ fun LoginScreen(vm: AppViewModel) {
             textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(30.dp))
 
         if (loading) {
             CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-        } else {
+        } else if (!phoneMode) {
             Button(
                 onClick = {
                     error = ""
                     loading = true
                     scope.launch {
                         try {
-                            vm.signIn(auth.signIn())
+                            finishSignIn(auth.signIn())
                         } catch (e: AuthManager.SignInCancelled) {
+                            loading = false
                             error = "Sign-in cancel ho gaya"
                         } catch (e: Exception) {
-                            error = e.message ?: "Sign-in fail ho gaya"
-                        } finally {
                             loading = false
+                            error = e.message ?: "Sign-in fail ho gaya"
                         }
                     }
                 },
@@ -164,14 +179,129 @@ fun LoginScreen(vm: AppViewModel) {
             ) {
                 Text("Google se sign in karo", fontSize = 14.sp)
             }
+
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = {
+                error = ""
+                info = ""
+                phoneMode = true
+            }) {
+                Text("Mobile number se login karo", fontSize = 13.sp, color = AppColors.Navy)
+            }
+        } else {
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { input ->
+                    phone = input.filter { it.isDigit() }.take(10)
+                },
+                label = { Text("Mobile number (10 digit)") },
+                prefix = { Text("+91 ") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Button(
+                onClick = {
+                    error = ""
+                    info = ""
+                    if (phone.length != 10) {
+                        error = "10 digit ka mobile number daalo"
+                        return@Button
+                    }
+                    val pa = phoneAuth
+                    if (pa == null) {
+                        error = "Phone login available nahi hai"
+                        return@Button
+                    }
+                    loading = true
+                    pa.sendOtp(
+                        phoneE164 = "+91$phone",
+                        onCodeSent = {
+                            loading = false
+                            otpSent = true
+                            info = "OTP bhej diya +91$phone par"
+                        },
+                        onAutoVerified = { user -> finishSignIn(user) },
+                        onError = { msg ->
+                            loading = false
+                            error = msg
+                        }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Navy)
+            ) {
+                Text(if (otpSent) "OTP dobara bhejo" else "OTP bhejo", fontSize = 14.sp)
+            }
+
+            if (otpSent) {
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = otp,
+                    onValueChange = { input -> otp = input.filter { it.isDigit() }.take(6) },
+                    label = { Text("6 digit OTP") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        error = ""
+                        val pa = phoneAuth
+                        if (pa == null) {
+                            error = "Phone login available nahi hai"
+                            return@Button
+                        }
+                        if (otp.length < 6) {
+                            error = "6 digit ka OTP daalo"
+                            return@Button
+                        }
+                        loading = true
+                        scope.launch {
+                            try {
+                                finishSignIn(pa.verifyCode(otp))
+                            } catch (e: Exception) {
+                                loading = false
+                                error = e.message ?: "OTP galat hai"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Green)
+                ) {
+                    Text("Verify karo aur login", fontSize = 14.sp)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = {
+                error = ""
+                info = ""
+                otpSent = false
+                otp = ""
+                phoneAuth?.reset()
+                phoneMode = false
+            }) {
+                Text("Google se login karo", fontSize = 13.sp, color = AppColors.Navy)
+            }
         }
 
+        if (info.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(info, color = AppColors.Green, fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
         if (error.isNotBlank()) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Text(error, color = AppColors.Red, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
 
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(36.dp))
         Text(BUILD_STAMP, fontSize = 10.sp, color = Color(0xFFBFC7D1))
     }
 }
