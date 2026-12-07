@@ -170,6 +170,7 @@
   .settings input:focus{outline:2px solid #BFD4E8;outline-offset:1px}
   .row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
   .hide{display:none !important}
+  .rg{width:100%;padding:10px 12px;border:1px solid #D9E2EC;border-radius:10px;font-size:13.5px;font-family:inherit;margin-bottom:8px;background:#FBFCFE}
 
   details.help{max-width:760px;margin:26px auto 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 22px}
   details.help summary{cursor:pointer;font-weight:700;font-size:14.5px;list-style:none}
@@ -283,6 +284,39 @@
                    style="width:100%;padding:11px 13px;border:1px solid #D9E2EC;border-radius:10px;font-size:14px;font-family:inherit">
             <button class="btn btn-primary btn-sm" style="width:100%;margin-top:10px;background:#1E7F4F" onclick="verifyOtp()">Verify karo aur login</button>
           </div>
+        </div>
+
+        <div class="hint" style="margin-top:12px">
+          <button class="linkbtn" id="regToggle" onclick="toggleRegister()">Naya registration karo</button>
+        </div>
+
+        <div id="regBox" class="hide" style="margin-top:16px;text-align:left">
+          <div style="font-size:12.5px;color:#5B6B7A;margin-bottom:10px">
+            Ek hi baar registration karna hai. Admin approve karega, phir login chalega.
+          </div>
+          <input id="rgName" placeholder="Poora naam" class="rg">
+          <input id="rgAddress" placeholder="Address" class="rg">
+          <input id="rgCits" placeholder="CITS registration number" class="rg">
+          <input id="rgMobile" type="tel" inputmode="numeric" placeholder="Mobile number (10 digit)" class="rg">
+          <input id="rgEmail" type="email" placeholder="Email" class="rg">
+          <select id="rgTrade" class="rg">
+            <option value="">Trade chuno</option>
+            <option>Electrician</option><option>Fitter</option><option>Welder</option>
+            <option>Turner</option><option>Machinist</option><option>Draughtsman</option>
+            <option>COPA</option><option>Mechanic Motor Vehicle</option><option>Other</option>
+          </select>
+          <select id="rgGender" class="rg">
+            <option value="">Gender chuno</option>
+            <option>Male</option><option>Female</option><option>Other</option>
+          </select>
+
+          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px" onclick="startRegistration()">Email OTP bhejo</button>
+
+          <div id="regOtpBox" class="hide" style="margin-top:12px">
+            <input id="rgOtp" type="tel" inputmode="numeric" placeholder="Email par aaya 6 digit OTP" class="rg">
+            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px;background:#1E7F4F" onclick="verifyRegistration()">Verify karke registration poora karo</button>
+          </div>
+          <div class="hint" id="regMsg"></div>
         </div>
 
         <div class="hint" id="loginMsg"></div>
@@ -744,6 +778,70 @@ async function verifyOtp(){
     await loadDashboard();
   }catch(e){
     $('loginMsg').textContent = 'OTP galat ya expire: ' + (e.message || e.code || e);
+  }
+}
+
+/* ---------------- registration ---------------- */
+let regEmail = "";
+
+function toggleRegister(){
+  const box = $('regBox');
+  box.classList.toggle('hide');
+  const on = !box.classList.contains('hide');
+  $('regToggle').textContent = on ? 'Registration band karo' : 'Naya registration karo';
+  $('loginMsg').textContent = '';
+}
+
+async function startRegistration(){
+  const msg = $('regMsg');
+  const payload = {
+    name: $('rgName').value.trim(),
+    address: $('rgAddress').value.trim(),
+    citsRegNo: $('rgCits').value.trim(),
+    mobile: $('rgMobile').value.replace(/[^0-9]/g, '').slice(-10),
+    email: $('rgEmail').value.trim(),
+    trade: $('rgTrade').value,
+    gender: $('rgGender').value
+  };
+  if (!payload.name || !payload.address || !payload.citsRegNo || payload.mobile.length !== 10 || !payload.email || !payload.trade || !payload.gender){
+    msg.textContent = 'Saare fields bharo (mobile 10 digit, email sahi)';
+    return;
+  }
+  if (!CONFIG.server){ msg.textContent = 'Server URL set nahi hai - Server settings kholo'; return; }
+  msg.textContent = 'OTP bheja ja raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    regEmail = payload.email;
+    $('regOtpBox').classList.remove('hide');
+    msg.textContent = 'OTP bhej diya ' + regEmail + ' par (spam folder bhi dekho)';
+  }catch(e){
+    msg.textContent = 'Fail: ' + e.message;
+  }
+}
+
+async function verifyRegistration(){
+  const msg = $('regMsg');
+  const otp = $('rgOtp').value.replace(/[^0-9]/g, '');
+  if (otp.length !== 6){ msg.textContent = '6 digit OTP daalo'; return; }
+  msg.textContent = 'Verify ho raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register/verify-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: regEmail, otp: otp })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    msg.textContent = 'Registration ho gaya. Admin approval ka intezaar hai.';
+    $('regOtpBox').classList.add('hide');
+  }catch(e){
+    msg.textContent = 'Fail: ' + e.message;
   }
 }
 
