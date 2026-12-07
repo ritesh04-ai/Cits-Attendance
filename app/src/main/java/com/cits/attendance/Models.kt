@@ -123,7 +123,7 @@ data class AppSettings(
     val standardIn: String = "09:30",
     val standardOut: String = "17:30",
     val defaultLeaveDays: Double = 12.0,
-    val adminEmails: String = "riteshsayam7@gmail.com",
+    val adminEmails: String = "riteshsayam2004@gmail.com",
     val fiveDayWeek: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -147,7 +147,7 @@ data class AppSettings(
                 standardIn = o.optString("standardIn", "09:30"),
                 standardOut = o.optString("standardOut", "17:30"),
                 defaultLeaveDays = o.optDouble("defaultLeaveDays", 12.0),
-                adminEmails = o.optString("adminEmails", "riteshsayam7@gmail.com"),
+                adminEmails = o.optString("adminEmails", "riteshsayam2004@gmail.com"),
                 fiveDayWeek = o.optBoolean("fiveDayWeek", true),
             )
         }
