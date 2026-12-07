@@ -1,11 +1,27 @@
-name: Build APK
+name: Build APK and validate server
 
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
+  validate-server:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check server JavaScript syntax
+        run: node --check server/server.js
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -22,6 +38,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+
+      - name: Run Android unit tests
+        env:
+          WEB_CLIENT_ID: ${{ secrets.WEB_CLIENT_ID }}
+        run: gradle :app:testDebugUnitTest
 
       - name: Build Debug APK
         env:
