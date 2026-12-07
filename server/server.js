@@ -166,6 +166,37 @@ function todayRows() {
     });
 }
 
+
+// ---------------------------------------------------------- registrations
+
+let nodemailer = null;
+try { nodemailer = require("nodemailer"); } catch (e) { /* optional */ }
+
+const pendingOtps = new Map(); // email -> { otp, exp, payload }
+
+function smtpReady() {
+  return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
+async function sendEmailOtp(email, otp) {
+  if (!smtpReady()) throw new Error("Server par email configure nahi hai (SMTP_USER / SMTP_PASS)");
+  if (!nodemailer) throw new Error("nodemailer install nahi hai - npm install chalao");
+  const t = nodemailer.createTransport({
+    service: "gmail",
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  });
+  await t.sendMail({
+    from: '"CITS Attendance" <' + process.env.SMTP_USER + '>',
+    to: email,
+    subject: "CITS Attendance - email verification OTP",
+    text: "Aapka verification OTP: " + otp + "\n\nYe 10 minute tak valid hai.\nAgar aapne request nahi ki, is mail ko ignore karo.",
+  });
+}
+
+function validCitsNo(v) {
+  return /^[A-Za-z0-9][A-Za-z0-9\/\-]{3,29}$/.test(String(v || "").trim());
+}
+
 // ---------------------------------------------------------------- summary
 
 function summary(month) {
@@ -385,6 +416,74 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { holidays: data.holidays.slice().sort((a, b) => a.date.localeCompare(b.date)) });
   }
 
+  if (req.method === "POST" && p === "/api/register") {
+    try {
+      const b = await readBody(req);
+      const name = String(b.name || "").trim();
+      const address = String(b.address || "").trim();
+      const citsNo = String(b.citsRegNo || "").trim();
+      const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+      const email = String(b.email || "").trim().toLowerCase();
+      const trade = String(b.trade || "").trim();
+      const gender = String(b.gender || "").trim();
+
+      if (name.length < 3) return json(res, 400, { error: "Poora naam daalo" });
+      if (address.length < 5) return json(res, 400, { error: "Address daalo" });
+      if (!validCitsNo(citsNo)) return json(res, 400, { error: "CITS registration number sahi nahi hai" });
+      if (mobile.length !== 10) return json(res, 400, { error: "10 digit ka mobile number daalo" });
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(res, 400, { error: "Email sahi nahi hai" });
+      if (!trade) return json(res, 400, { error: "Trade chuno" });
+      if (!gender) return json(res, 400, { error: "Gender chuno" });
+
+      const regs = data.registrations || (data.registrations = []);
+      if (regs.some((r) => r.email === email)) return json(res, 409, { error: "Is email se registration pehle ho chuka hai" });
+      if (regs.some((r) => r.mobile === mobile)) return json(res, 409, { error: "Is mobile number se registration pehle ho chuka hai" });
+
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      pendingOtps.set(email, {
+        otp: otp,
+        exp: Date.now() + 10 * 60 * 1000,
+        payload: { name, address, citsRegNo: citsNo, mobile, email, trade, gender },
+      });
+
+      try {
+        await sendEmailOtp(email, otp);
+      } catch (mailErr) {
+        pendingOtps.delete(email);
+        return json(res, 400, { error: mailErr.message });
+      }
+      return json(res, 200, { ok: true, message: "OTP bhej diya " + email + " par" });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && p === "/api/register/verify-email") {
+    try {
+      const b = await readBody(req);
+      const email = String(b.email || "").trim().toLowerCase();
+      const otp = String(b.otp || "").trim();
+      const entry = pendingOtps.get(email);
+      if (!entry) return json(res, 400, { error: "Pehle OTP bhejo" });
+      if (Date.now() > entry.exp) { pendingOtps.delete(email); return json(res, 400, { error: "OTP expire ho gaya, dobara bhejo" }); }
+      if (entry.otp !== otp) return json(res, 400, { error: "OTP galat hai" });
+
+      const regs = data.registrations || (data.registrations = []);
+      const rec = Object.assign({}, entry.payload, {
+        status: "pending",
+        createdAt: new Date().toISOString(),
+        emailVerified: true,
+      });
+      const i = regs.findIndex((r) => r.email === email);
+      if (i >= 0) regs[i] = rec; else regs.push(rec);
+      pendingOtps.delete(email);
+      saveData();
+      return json(res, 200, { ok: true, status: "pending", message: "Registration ho gaya - admin approval ka intezaar hai" });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
 
   if (req.method === "GET" && p === "/api/state") {
@@ -424,6 +523,27 @@ const server = http.createServer(async (req, res) => {
       workingDay: isWorkingDay(today, holidaySet()),
       rows: todayRows(),
     });
+  }
+
+  if (req.method === "GET" && p === "/api/registrations") {
+    return json(res, 200, { registrations: data.registrations || [] });
+  }
+
+  if (req.method === "POST" && p === "/api/registrations/approve") {
+    try {
+      const b = await readBody(req);
+      const email = String(b.email || "").trim().toLowerCase();
+      const action = b.action === "reject" ? "rejected" : "approved";
+      const regs = data.registrations || [];
+      const rec = regs.find((r) => r.email === email);
+      if (!rec) return json(res, 404, { error: "Registration nahi mila" });
+      rec.status = action;
+      rec.reviewedAt = new Date().toISOString();
+      saveData();
+      return json(res, 200, { ok: true, status: action });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
   }
 
   if (req.method === "POST" && p === "/api/sync") {
