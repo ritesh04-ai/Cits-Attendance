@@ -36,7 +36,7 @@ sirf sign-in nahi hoga).
 
 ## Admin kaun hai
 
-Default admin email: **riteshsayam7@gmail.com** (app ke Settings me "Admin emails" field
+Default admin email: **riteshsayam2004@gmail.com** (app ke Settings me "Admin emails" field
 se aur emails add kar sakte hain, comma se alag karke).
 
 - Admin: sab trainees, screenshot import, holidays, settings, sync — sab kuch

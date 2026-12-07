@@ -18,7 +18,7 @@
 ## Login kaise kaam karta hai
 
 - Website Google ID token leti hai, server use Google ke tokeninfo endpoint se verify karta hai
-- Jis email ko admin banana hai wo `ADMIN_EMAILS` env me (default: riteshsayam7@gmail.com)
+- Jis email ko admin banana hai wo `ADMIN_EMAILS` env me (default: riteshsayam2004@gmail.com)
 - Admin ko sab trainees ka data dikhta hai, trainee ko sirf apna
 - Trainee ka record link karne ke liye app me trainee ka Google email daalo
 
