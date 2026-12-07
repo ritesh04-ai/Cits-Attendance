@@ -117,7 +117,7 @@ function workingDays(month, holidays) {
 
 // ------------------------------------------------------- web login (Google)
 
-const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "riteshsayam7@gmail.com")
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "riteshsayam2004@gmail.com")
   .split(",")
   .map((x) => x.trim().toLowerCase())
   .filter(Boolean);
