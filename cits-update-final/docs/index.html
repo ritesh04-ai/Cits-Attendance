@@ -1,0 +1,1207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CITS Attendance — Trainee Attendance Portal</title>
+<meta name="description" content="Attendance for CITS trainees: import from a screenshot, track in/out time, leave balance and monthly reports.">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0F4C81">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CITS">
+<style>
+  :root{
+    --navy:#0B3D6B; --navy-2:#0F4C81; --navy-3:#123B5C;
+    --green:#1E7F4F; --green-soft:#E6F4EC;
+    --amber:#B45309; --amber-soft:#FDF1E3;
+    --red:#B42318; --red-soft:#FDECEA;
+    --ink:#0F1B26; --muted:#5B6B7A; --line:#E3E9F0; --bg:#F6F8FB; --white:#fff;
+    --r:18px; --shadow-sm:0 1px 2px rgba(15,27,38,.06);
+    --shadow:0 12px 32px rgba(11,61,107,.10);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.6;
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+       -webkit-font-smoothing:antialiased}
+  h1,h2,h3{margin:0;line-height:1.18;letter-spacing:-.6px}
+  p{margin:0}
+  a{color:inherit;text-decoration:none}
+  .wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 24px}
+  .eyebrow{display:inline-block;font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--navy-2);margin-bottom:12px}
+
+  /* ---------------- nav ---------------- */
+  header.site{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:saturate(180%) blur(14px);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;gap:28px;height:68px}
+  .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:16px;letter-spacing:-.3px}
+  .brand img{width:34px;height:34px;border-radius:9px;box-shadow:var(--shadow-sm)}
+  .links{display:flex;gap:26px;margin-left:auto;font-size:14px;font-weight:500;color:var(--muted)}
+  .links a{position:relative;padding:6px 0}
+  .links a:hover{color:var(--navy-2)}
+  .links a::after{content:"";position:absolute;left:0;right:100%;bottom:0;height:2px;background:var(--navy-2);transition:right .25s}
+  .links a:hover::after{right:0}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;cursor:pointer;
+       font-family:inherit;font-size:14px;font-weight:600;padding:11px 20px;border-radius:12px;
+       transition:transform .16s ease, background .16s ease, box-shadow .16s ease;white-space:nowrap}
+  .btn:hover{transform:translateY(-1px)}
+  .btn-primary{background:var(--navy-2);color:#fff;box-shadow:0 6px 16px rgba(15,76,129,.22)}
+  .btn-primary:hover{background:var(--navy)}
+  .btn-ghost{background:#fff;color:var(--navy-2);border:1px solid var(--line)}
+  .btn-ghost:hover{border-color:#C9D6E4}
+  .btn-light{background:#fff;color:var(--navy)}
+  .btn-outline{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.34)}
+  .btn-outline:hover{background:rgba(255,255,255,.1)}
+  .btn-sm{padding:9px 15px;font-size:13px;border-radius:10px}
+  .nav .btn{margin-left:0}
+
+  /* ---------------- hero ---------------- */
+  .hero{position:relative;background:linear-gradient(160deg,#0B3D6B 0%,#0F4C81 52%,#123B5C 100%);color:#fff;overflow:hidden}
+  .hero::before{content:"";position:absolute;inset:0;
+    background-image:radial-gradient(rgba(255,255,255,.10) 1px, transparent 1px);
+    background-size:26px 26px;opacity:.5;mask-image:linear-gradient(to bottom,rgba(0,0,0,.9),transparent 78%)}
+  .hero::after{content:"";position:absolute;width:520px;height:520px;right:-160px;top:-200px;border-radius:50%;
+    background:radial-gradient(circle,rgba(30,127,79,.34),transparent 65%)}
+  .hero-in{position:relative;z-index:2;display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center;padding:76px 0 88px}
+  .tag{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;font-size:12.5px;font-weight:600;
+       background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);color:#D6E6F4}
+  .dot{width:7px;height:7px;border-radius:50%;background:#4ADE80;box-shadow:0 0 0 3px rgba(74,222,128,.22)}
+  .hero h1{font-size:clamp(32px,4.6vw,52px);margin:20px 0 0;font-weight:800}
+  .hero h1 span{color:#8FD3B0}
+  .hero p.lead{color:#C6D9E9;font-size:17px;margin-top:18px;max-width:500px}
+  .cta{display:flex;gap:12px;margin-top:30px;flex-wrap:wrap}
+  .facts{display:flex;gap:26px;margin-top:34px;flex-wrap:wrap}
+  .fact{font-size:13px;color:#A9C4D8}
+  .fact b{display:block;font-size:19px;color:#fff;font-weight:700;letter-spacing:-.4px}
+
+  /* app preview */
+  .preview{background:#fff;border-radius:20px;box-shadow:0 28px 70px rgba(3,20,36,.42);overflow:hidden;color:var(--ink)}
+  .pv-bar{display:flex;align-items:center;gap:7px;padding:12px 16px;border-bottom:1px solid var(--line);background:#FBFCFE}
+  .pv-bar i{width:9px;height:9px;border-radius:50%;background:#D8E1EA;display:block}
+  .pv-bar i:first-child{background:#FCA5A5}.pv-bar i:nth-child(2){background:#FCD34D}.pv-bar i:nth-child(3){background:#86EFAC}
+  .pv-title{margin-left:8px;font-size:11.5px;color:var(--muted);font-weight:600}
+  .pv-body{padding:18px}
+  .pv-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+  .pv-stat{border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+  .pv-stat .k{font-size:10.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+  .pv-stat .v{font-size:20px;font-weight:800;letter-spacing:-.6px;margin-top:2px}
+  .v-g{color:var(--green)}.v-r{color:var(--red)}.v-a{color:var(--amber)}
+  .pv-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+  .pv-row:first-of-type{border-top:0}
+  .pv-name{font-weight:600;flex:1}
+  .pv-time{color:var(--navy-2);font-weight:600;font-variant-numeric:tabular-nums;font-size:12.5px}
+  .chip{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;letter-spacing:.2px}
+  .chip-p{background:var(--green-soft);color:var(--green)}
+  .chip-l{background:var(--amber-soft);color:var(--amber)}
+  .chip-a{background:var(--red-soft);color:var(--red)}
+
+  /* ---------------- sections ---------------- */
+  section{padding:84px 0}
+  .sec-head{max-width:620px;margin-bottom:40px}
+  .sec-head h2{font-size:clamp(24px,3.2vw,34px);font-weight:800}
+  .sec-head p{color:var(--muted);font-size:16px;margin-top:12px}
+  .grid{display:grid;gap:18px}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:26px;box-shadow:var(--shadow-sm);
+        transition:transform .2s ease, box-shadow .2s ease, border-color .2s ease}
+  .card:hover{transform:translateY(-4px);box-shadow:var(--shadow);border-color:#D3DEEA}
+  .tile{width:46px;height:46px;border-radius:13px;display:flex;align-items:center;justify-content:center;margin-bottom:18px}
+  .tile svg{width:23px;height:23px;stroke-width:1.9;fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .t1{background:#E8F1FA}.t1 svg{stroke:#0F4C81}
+  .t2{background:var(--green-soft)}.t2 svg{stroke:var(--green)}
+  .t3{background:var(--amber-soft)}.t3 svg{stroke:var(--amber)}
+  .card h3{font-size:16.5px;font-weight:700;margin-bottom:8px}
+  .card p{color:var(--muted);font-size:14.5px}
+
+  /* steps */
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;position:relative}
+  .step{position:relative;padding-top:6px}
+  .step .n{width:38px;height:38px;border-radius:12px;background:var(--navy-2);color:#fff;font-weight:800;font-size:15px;
+           display:flex;align-items:center;justify-content:center;margin-bottom:16px;box-shadow:0 8px 18px rgba(15,76,129,.22)}
+  .step h3{font-size:16px;margin-bottom:6px}
+  .step p{color:var(--muted);font-size:14.5px}
+
+  /* holidays */
+  .hol-wrap{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:8px 24px;box-shadow:var(--shadow-sm)}
+  .hol{display:flex;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+  .hol:last-child{border-bottom:0}
+  .hol .d{width:52px;height:52px;border-radius:12px;background:#F3F7FB;display:flex;flex-direction:column;
+          align-items:center;justify-content:center;font-weight:800;color:var(--navy-2);line-height:1.05;flex:0 0 auto}
+  .hol .d span{font-size:9.5px;font-weight:700;letter-spacing:.6px;color:var(--muted);text-transform:uppercase}
+  .hol .nm{font-weight:600}
+  .hol .sub{color:var(--muted);font-size:12.5px}
+  .empty{padding:28px 0;text-align:center;color:var(--muted);font-size:14px}
+
+  /* portal */
+  .portal{background:linear-gradient(180deg,#fff, #F1F6FA);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .login{max-width:440px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:22px;
+         padding:38px 32px;text-align:center;box-shadow:var(--shadow)}
+  .login h2{font-size:23px;font-weight:800}
+  .login p{color:var(--muted);font-size:14.5px;margin:10px 0 26px}
+  #gbtn{display:flex;justify-content:center;min-height:44px}
+  .hint{font-size:12.5px;color:var(--muted);margin-top:18px}
+  .linkbtn{background:none;border:0;padding:0;color:var(--navy-2);font-weight:600;font-size:12.5px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;font-family:inherit}
+
+  .dash-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+  .dash-top h2{font-size:22px;font-weight:800}
+  .who{font-size:13.5px;color:var(--muted)}
+  .badge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;
+         padding:3px 9px;border-radius:999px;background:var(--green-soft);color:var(--green);margin-left:6px}
+  .mnav{display:flex;align-items:center;gap:8px;margin-left:auto}
+  .mnav strong{font-size:14px;min-width:130px;text-align:center}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+  .kpi{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--shadow-sm)}
+  .kpi .k{font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+  .kpi .v{font-size:28px;font-weight:800;letter-spacing:-1px;margin-top:4px}
+  .tbl-wrap{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:auto;box-shadow:var(--shadow-sm)}
+  table{width:100%;border-collapse:collapse;min-width:760px}
+  th,td{padding:13px 16px;text-align:left;font-size:13.5px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{background:#F8FAFD;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+  tbody tr:hover{background:#FBFCFE}
+  tbody tr:last-child td{border-bottom:0}
+  .note{margin-top:16px;padding:14px 16px;border-radius:12px;font-size:13.5px;
+        background:#FFF7E8;border:1px solid #F5DFB5;color:#7A4A05}
+  .settings{max-width:520px;margin:22px auto 0;background:#fff;border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:var(--shadow-sm)}
+  .settings h3{font-size:15px;margin-bottom:6px}
+  .settings p{font-size:12.5px;color:var(--muted);margin-bottom:14px}
+  .settings label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:12px 0 6px}
+  .settings input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;font-size:13.5px;font-family:inherit;background:#FBFCFE}
+  .settings input:focus{outline:2px solid #BFD4E8;outline-offset:1px}
+  .row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  .hide{display:none !important}
+  .rg{width:100%;padding:10px 12px;border:1px solid #D9E2EC;border-radius:10px;font-size:13.5px;font-family:inherit;margin-bottom:8px;background:#FBFCFE}
+
+  details.help{max-width:760px;margin:26px auto 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 22px}
+  details.help summary{cursor:pointer;font-weight:700;font-size:14.5px;list-style:none}
+  details.help summary::-webkit-details-marker{display:none}
+  details.help summary::before{content:"+";display:inline-block;width:16px;color:var(--navy-2);font-weight:800;font-size:16px}
+  details.help[open] summary::before{content:"\2212"}
+  details.help ol{margin:14px 0 0;padding-left:20px;color:var(--muted);font-size:13.5px}
+  details.help li{margin-bottom:9px}
+  details.help code{background:#F2F5F9;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12.5px;color:var(--navy-2)}
+
+  /* footer */
+  footer{background:#08243D;color:#9FB8CC;padding:52px 0 34px;font-size:13.5px}
+  .foot{display:flex;justify-content:space-between;gap:32px;flex-wrap:wrap;align-items:flex-start}
+  .foot .brand{color:#fff;margin-bottom:10px}
+  .marks{display:flex;align-items:center;gap:10px;margin-top:16px}
+  .marks img{height:34px;width:auto;background:#fff;border-radius:8px;padding:4px 7px}
+  .foot-links{display:flex;flex-direction:column;gap:8px}
+  .foot-links a:hover{color:#fff}
+  .copyright{margin-top:34px;padding-top:20px;border-top:1px solid rgba(255,255,255,.1);font-size:12.5px;color:#7E9AB0}
+
+  @media (max-width:900px){
+    .hero-in{grid-template-columns:1fr;gap:40px;padding:56px 0 64px}
+    .g3,.steps{grid-template-columns:1fr}
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .links{display:none}
+    section{padding:60px 0}
+    .nav{gap:14px}
+  }
+  @media (max-width:520px){
+    .wrap{padding:0 18px}
+    .cta .btn{width:100%}
+    .facts{gap:18px}
+    .login{padding:30px 22px}
+  }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="#top"><img src="icon.png" alt="CITS Attendance"><span>CITS Attendance</span></a>
+    <nav class="links">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#holidays">Holidays</a>
+      <a href="#portal">Portal</a>
+    </nav>
+    <button class="btn btn-ghost btn-sm hide" id="installBtn" onclick="installApp()">Install app</button>
+    <a class="btn btn-primary btn-sm" href="#portal">Sign in</a>
+  </div>
+</header>
+
+<div class="hero" id="top">
+  <div class="wrap hero-in">
+    <div>
+      <span class="tag"><span class="dot"></span> Built for CITS trainees</span>
+      <h1>Attendance that<br>takes <span>one screenshot</span>.</h1>
+      <p class="lead">Import attendance from a biometric screenshot, track in and out time, and always know how much leave is left. No registers, no spreadsheets.</p>
+      <div class="cta">
+        <a class="btn btn-light" href="#portal">Open my attendance</a>
+        <a class="btn btn-outline" href="#features">See features</a>
+      </div>
+      <div class="facts">
+        <div class="fact"><b>5-day</b> working week</div>
+        <div class="fact"><b>Auto</b> in / out time</div>
+        <div class="fact"><b>Live</b> leave balance</div>
+      </div>
+    </div>
+
+    <div class="preview">
+      <div class="pv-bar"><i></i><i></i><i></i><span class="pv-title">Today's attendance</span></div>
+      <div class="pv-body">
+        <div class="pv-stats">
+          <div class="pv-stat"><div class="k">Present</div><div class="v v-g" id="pvPresent">24</div></div>
+          <div class="pv-stat"><div class="k">Absent</div><div class="v v-r" id="pvAbsent">3</div></div>
+          <div class="pv-stat"><div class="k">On leave</div><div class="v v-a" id="pvLeave">2</div></div>
+        </div>
+        <div class="pv-row"><span class="pv-name">Rahul Sharma</span><span class="pv-time">09:02 – 17:35</span><span class="chip chip-p">Present</span></div>
+        <div class="pv-row"><span class="pv-name">Amit Kumar</span><span class="pv-time">09:15 – 18:05</span><span class="chip chip-p">Present</span></div>
+        <div class="pv-row"><span class="pv-name">Sunil Verma</span><span class="pv-time">—</span><span class="chip chip-l">Leave</span></div>
+        <div class="pv-row"><span class="pv-name">Pooja Yadav</span><span class="pv-time">—</span><span class="chip chip-a">Absent</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="portal" id="portal">
+  <div class="wrap">
+
+    <div id="recaptcha-container"></div>
+
+    <div id="loginView">
+      <div class="login">
+        <h2>Trainee portal</h2>
+        <p>Sign in with your Google account to see your attendance, in / out time and remaining leave.</p>
+        <div id="gbtn"></div>
+
+        <div class="hint" style="margin-top:14px">
+          <button class="linkbtn" id="phoneToggle" onclick="togglePhoneMode()">Mobile number se login karo</button>
+        </div>
+
+        <div id="phoneBox" class="hide" style="margin-top:16px;text-align:left">
+          <label style="display:block;font-size:12px;font-weight:600;color:#5B6B7A;margin-bottom:5px">Mobile number</label>
+          <input id="phoneInput" type="tel" inputmode="numeric" placeholder="+919876543210"
+                 style="width:100%;padding:11px 13px;border:1px solid #D9E2EC;border-radius:10px;font-size:14px;font-family:inherit">
+          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:10px" onclick="sendOtp()">OTP bhejo</button>
+
+          <div id="otpBox" class="hide" style="margin-top:12px">
+            <label style="display:block;font-size:12px;font-weight:600;color:#5B6B7A;margin-bottom:5px">OTP (6 digit)</label>
+            <input id="otpInput" type="tel" inputmode="numeric" placeholder="123456"
+                   style="width:100%;padding:11px 13px;border:1px solid #D9E2EC;border-radius:10px;font-size:14px;font-family:inherit">
+            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:10px;background:#1E7F4F" onclick="verifyOtp()">Verify karo aur login</button>
+          </div>
+        </div>
+
+        <div class="hint" style="margin-top:12px">
+          <button class="linkbtn" id="regToggle" onclick="toggleRegister()">Naya registration karo</button>
+        </div>
+
+        <div id="regBox" class="hide" style="margin-top:16px;text-align:left">
+          <div style="font-size:12.5px;color:#5B6B7A;margin-bottom:10px">
+            Ek hi baar registration karna hai. Admin approve karega, phir login chalega.
+          </div>
+          <input id="rgName" placeholder="Poora naam" class="rg">
+          <input id="rgAddress" placeholder="Address" class="rg">
+          <input id="rgCits" placeholder="CITS registration number" class="rg">
+          <input id="rgMobile" type="tel" inputmode="numeric" placeholder="Mobile number (10 digit)" class="rg">
+          <input id="rgEmail" type="email" placeholder="Email" class="rg">
+          <select id="rgTrade" class="rg">
+            <option value="">Trade chuno</option>
+            <option>Electrician</option><option>Fitter</option><option>Welder</option>
+            <option>Turner</option><option>Machinist</option><option>Draughtsman</option>
+            <option>COPA</option><option>Mechanic Motor Vehicle</option><option>Other</option>
+          </select>
+          <select id="rgGender" class="rg">
+            <option value="">Gender chuno</option>
+            <option>Male</option><option>Female</option><option>Other</option>
+          </select>
+
+          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px" onclick="startRegistration()">Email OTP bhejo</button>
+
+          <div id="regOtpBox" class="hide" style="margin-top:12px">
+            <input id="rgOtp" type="tel" inputmode="numeric" placeholder="Email par aaya 6 digit OTP" class="rg">
+            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px;background:#1E7F4F" onclick="verifyRegistration()">Verify karke registration poora karo</button>
+            <div class="hint" style="text-align:center;margin-top:8px">
+              OTP nahi aaya? <button class="linkbtn" onclick="sendVerifyLink()">Email verification link bhejo</button>
+            </div>
+          </div>
+          <div class="hint" id="regMsg"></div>
+        </div>
+
+        <div class="hint" id="loginMsg"></div>
+        <div class="hint hide" id="setupHint"><button class="linkbtn" onclick="toggleSettings()">Server settings</button></div>
+      </div>
+
+      <details class="help hide" id="setupHelp">
+        <summary>How to add the Google Client ID</summary>
+        <ol>
+          <li>Open <code>console.cloud.google.com</code> and create a project (or pick an existing one).</li>
+          <li>Go to <strong>APIs &amp; Services → OAuth consent screen</strong>, choose <strong>External</strong>, fill the app name and your email, then save.</li>
+          <li>Go to <strong>Credentials → Create credentials → OAuth client ID</strong>.</li>
+          <li>Application type: <strong>Web application</strong>. Under <em>Authorized JavaScript origins</em> add your site address, for example <code>https://ritesh04-ai.github.io</code>.</li>
+          <li>Click <strong>Create</strong> and copy the Client ID (it ends with <code>.apps.googleusercontent.com</code>).</li>
+          <li>Paste it in <strong>Server settings → Google Web Client ID</strong> on this page and save. Use the same ID in the Android build as the <code>WEB_CLIENT_ID</code> secret.</li>
+        </ol>
+      </details>
+    </div>
+
+    <div id="dashView" class="hide">
+      <div class="dash-top">
+        <div>
+          <h2>Hello, <span id="userName">there</span></h2>
+          <div class="who"><span id="userEmail"></span><span class="badge hide" id="roleBadge">Admin</span></div>
+        </div>
+        <div class="mnav">
+          <button class="btn btn-ghost btn-sm" onclick="shiftMonth(-1)">←</button>
+          <strong id="monthLabel">—</strong>
+          <button class="btn btn-ghost btn-sm" onclick="shiftMonth(1)">→</button>
+          <button class="btn btn-ghost btn-sm" onclick="logout()">Sign out</button>
+        </div>
+      </div>
+
+      <div class="note hide" id="dashAlert"></div>
+
+      <div class="kpis">
+        <div class="kpi"><div class="k">Present</div><div class="v v-g" id="stPresent">0</div></div>
+        <div class="kpi"><div class="k">Absent</div><div class="v v-r" id="stAbsent">0</div></div>
+        <div class="kpi"><div class="k">Leave used</div><div class="v v-a" id="stLeave">0</div></div>
+        <div class="kpi"><div class="k">Leave left</div><div class="v" id="stLeft">0</div></div>
+      </div>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Trainee</th><th>Present</th><th>Absent</th><th>Half day</th><th>Late</th>
+              <th>Leave used</th><th>Leave left</th><th>Avg in</th><th>Avg out</th><th>Hours</th>
+            </tr>
+          </thead>
+          <tbody id="dashRows"></tbody>
+        </table>
+      </div>
+
+      <div class="tbl-wrap" style="margin-top:18px">
+        <table style="min-width:520px">
+          <thead><tr><th>Today</th><th>Status</th><th>In</th><th>Out</th></tr></thead>
+          <tbody id="todayRows"></tbody>
+        </table>
+      </div>
+
+      <div id="ocrCard" class="settings hide" style="max-width:none;margin-top:18px">
+        <h3>Screenshot se attendance</h3>
+        <p>Biometric ya attendance app ka screenshot chuno. Naam, in-time aur out-time browser me hi padhe jayenge.</p>
+        <input id="ocrFile" type="file" accept="image/*" onchange="handleScreenshot(this.files[0])" style="padding:8px">
+        <div class="hint" id="ocrMsg"></div>
+        <div id="ocrRows" style="margin-top:14px"></div>
+        <div class="row hide" id="ocrActions">
+          <button class="btn btn-primary btn-sm" onclick="saveImported()">Attendance save karo</button>
+          <button class="btn btn-ghost btn-sm" onclick="clearImport()">Clear</button>
+        </div>
+      </div>
+
+      <div style="margin-top:18px"><button class="linkbtn" onclick="toggleSettings()">Server settings</button></div>
+    </div>
+
+    <div id="settingsView" class="settings hide">
+      <h3>Server settings</h3>
+      <p>Enter the address of the attendance server and your Google Client ID.</p>
+      <label>Server URL</label>
+      <input id="cfgServer" placeholder="https://your-server.onrender.com" autocomplete="off">
+      <label>Firebase API key</label>
+      <input id="cfgApiKey" placeholder="AIza..." autocomplete="off">
+      <label>Firebase Auth domain</label>
+      <input id="cfgAuthDomain" placeholder="cits-attendance.firebaseapp.com" autocomplete="off">
+      <label>Firebase Project ID</label>
+      <input id="cfgProjectId" placeholder="cits-attendance" autocomplete="off">
+      <label>Firebase App ID</label>
+      <input id="cfgAppId" placeholder="1:1234567890:web:abc123" autocomplete="off">
+      <div class="row">
+        <button class="btn btn-primary btn-sm" onclick="saveSettings()">Save</button>
+        <button class="btn btn-ghost btn-sm" onclick="toggleSettings()">Close</button>
+      </div>
+      <div class="hint" id="cfgMsg"></div>
+    </div>
+
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Features</span>
+      <h2>Everything the register does — automatically</h2>
+      <p>Designed around how a CITS batch actually runs: five working days, holidays from CNDGT, and a leave balance that is always correct.</p>
+    </div>
+    <div class="grid g3">
+      <article class="card">
+        <div class="tile t1"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M9 14l2 2 4-4"/></svg></div>
+        <h3>Screenshot to attendance</h3>
+        <p>Pick a screenshot from your biometric or attendance app. Names, in-time and out-time are read on the device.</p>
+      </article>
+      <article class="card">
+        <div class="tile t1"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+        <h3>In and out time</h3>
+        <p>Entry and exit time for every trainee, with late count and average in / out time in the report.</p>
+      </article>
+      <article class="card">
+        <div class="tile t2"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M16 15l2 2 4-4"/></svg></div>
+        <h3>Leave balance</h3>
+        <p>How many days are used, how many are left, and how many can still be taken this year.</p>
+      </article>
+      <article class="card">
+        <div class="tile t3"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9h18"/><path d="M8 14h3M13 14h3M8 17h3"/></svg></div>
+        <h3>Five-day week and holidays</h3>
+        <p>Monday to Friday are working days. Saturdays, Sundays and CNDGT holidays are never counted as absent.</p>
+      </article>
+      <article class="card">
+        <div class="tile t1"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15v-4M12 15V8M16 15v-6"/></svg></div>
+        <h3>Monthly report</h3>
+        <p>Present, absent, half day, late, total hours and average timings for any month.</p>
+      </article>
+      <article class="card">
+        <div class="tile t2"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg></div>
+        <h3>Admin and trainee roles</h3>
+        <p>Admins manage trainees, holidays and reports. Trainees sign in with Google and see only their own record.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="how" style="background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">How it works</span>
+      <h2>Three steps, two minutes</h2>
+      <p>The admin sets up the batch once. After that, attendance is a single screenshot every day.</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <h3>Add your trainees</h3>
+        <p>Name, roll number, trade and the yearly leave allowance for each trainee.</p>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <h3>Import the screenshot</h3>
+        <p>Choose the attendance screenshot. Names and timings are filled in automatically, and you can correct any row.</p>
+      </div>
+      <div class="step">
+        <div class="n">3</div>
+        <h3>Read the report</h3>
+        <p>Present, absent, leave balance and hours for the month — in the app and on this portal.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="holidays">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Calendar</span>
+      <h2>Upcoming holidays</h2>
+      <p>Holidays published by the institute. Nobody is marked absent on these dates.</p>
+    </div>
+    <div class="hol-wrap" id="holWrap">
+      <div class="empty">No holidays published yet.</div>
+    </div>
+  </div>
+</section>
+
+
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <div class="brand"><img src="icon.png" alt="" style="width:30px;height:30px;border-radius:8px"> CITS Attendance</div>
+        <div>Attendance, in / out time and leave balance for CITS trainees.</div>
+        <div class="marks">
+          <img src="assets/dgt.png" alt="Directorate General of Training">
+          <img src="assets/iti.png" alt="Industrial Training Institute">
+          <img src="assets/kaushal.png" alt="Skill India">
+        </div>
+      </div>
+      <div class="foot-links">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#portal">Trainee portal</a>
+        <a href="PRIVACY.md">Privacy policy</a>
+        <a href="mailto:riteshsayam2004@gmail.com">Contact</a>
+      </div>
+    </div>
+    <div class="copyright">© <span id="year"></span> CITS Attendance. Built for the institute, not for advertising.</div>
+  </div>
+</footer>
+
+<script type="module">
+window.FBReady = (async () => {
+  const appMod = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
+  const authMod = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+  let auth = null, provider = null;
+  function init(cfg){
+    if (!cfg.apiKey || !cfg.projectId || !cfg.appId) return false;
+    const app = appMod.getApps().length ? appMod.getApps()[0] : appMod.initializeApp(cfg);
+    auth = authMod.getAuth(app);
+    provider = new authMod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    return true;
+  }
+  async function signIn(){
+    const res = await authMod.signInWithPopup(auth, provider);
+    return res.user.getIdToken();
+  }
+  let verifier = null;
+  let confirmation = null;
+  async function sendOtp(phone){
+    if (!verifier){
+      verifier = new authMod.RecaptchaVerifier(auth, "recaptcha-container", { size: "invisible" });
+    }
+    confirmation = await authMod.signInWithPhoneNumber(auth, phone, verifier);
+    return true;
+  }
+  async function confirmOtp(code){
+    if (!confirmation) throw new Error("Pehle OTP bhejo");
+    const res = await confirmation.confirm(code);
+    return res.user.getIdToken();
+  }
+  function signOut(){ if (auth) authMod.signOut(auth); }
+  return { init, signIn, signOut, sendOtp, confirmOtp };
+})();
+</script>
+
+<script>
+const LS = {
+  get(k, d){ try { return localStorage.getItem(k) || d } catch(e){ return d } },
+  set(k, v){ try { localStorage.setItem(k, v) } catch(e){} },
+  del(k){ try { localStorage.removeItem(k) } catch(e){} }
+};
+
+const CONFIG = {
+  server: LS.get('cits_server', ''),
+  month: new Date().toISOString().slice(0, 7),
+  fb: {
+    apiKey: LS.get('cits_fb_apikey', ''),
+    authDomain: LS.get('cits_fb_authdomain', ''),
+    projectId: LS.get('cits_fb_projectid', ''),
+    appId: LS.get('cits_fb_appid', '')
+  }
+};
+let ID_TOKEN = LS.get('cits_token', '');
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = (n) => (n % 1 === 0 ? n : Number(n).toFixed(1));
+const monthName = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+
+$('year').textContent = new Date().getFullYear();
+
+/* ---------------- settings ---------------- */
+function toggleSettings(){
+  $('settingsView').classList.toggle('hide');
+  $('cfgServer').value = CONFIG.server;
+  $('cfgApiKey').value = CONFIG.fb.apiKey;
+  $('cfgAuthDomain').value = CONFIG.fb.authDomain;
+  $('cfgProjectId').value = CONFIG.fb.projectId;
+  $('cfgAppId').value = CONFIG.fb.appId;
+}
+function saveSettings(){
+  CONFIG.server = $('cfgServer').value.trim().replace(/\/$/, '');
+  CONFIG.fb = {
+    apiKey: $('cfgApiKey').value.trim(),
+    authDomain: $('cfgAuthDomain').value.trim(),
+    projectId: $('cfgProjectId').value.trim(),
+    appId: $('cfgAppId').value.trim()
+  };
+  LS.set('cits_server', CONFIG.server);
+  LS.set('cits_fb_apikey', CONFIG.fb.apiKey);
+  LS.set('cits_fb_authdomain', CONFIG.fb.authDomain);
+  LS.set('cits_fb_projectid', CONFIG.fb.projectId);
+  LS.set('cits_fb_appid', CONFIG.fb.appId);
+  $('cfgMsg').textContent = 'Saved. You can sign in now.';
+  initFirebase();
+  loadHolidays();
+}
+
+
+/* 2026 closed holidays - RDSDE / NSTI Mumbai circular (CGE WCC list) */
+const FALLBACK_HOLIDAYS = [
+  { date: "2026-01-28", name: "Republic Day" },
+  { date: "2026-03-03", name: "Holi (Dhulivandan)" },
+  { date: "2026-03-19", name: "Gudi Padava" },
+  { date: "2026-03-21", name: "Id-ul-Fitr (Ramzan Id)" },
+  { date: "2026-03-31", name: "Mahavir Jayanti" },
+  { date: "2026-04-03", name: "Good Friday" },
+  { date: "2026-05-01", name: "Buddha Purnima" },
+  { date: "2026-05-27", name: "Id-ul-Zuha (Bakri Id)" },
+  { date: "2026-06-26", name: "Muharram" },
+  { date: "2026-08-15", name: "Independence Day" },
+  { date: "2026-08-26", name: "Id-e-Milad" },
+  { date: "2026-09-14", name: "Ganesh Chaturthi" },
+  { date: "2026-10-02", name: "Mahatma Gandhi Jayanti" },
+  { date: "2026-10-20", name: "Dussehra (Vijayadashami)" },
+  { date: "2026-11-08", name: "Diwali (Deepavali)" },
+  { date: "2026-11-24", name: "Guru Nanak Jayanti" },
+  { date: "2026-12-25", name: "Christmas Day" }
+];
+
+/* ---------------- holidays ---------------- */
+function renderHolidays(list, box){
+  if (!list.length){
+    box.innerHTML = '<div class="empty">No upcoming holidays.</div>';
+    return;
+  }
+  box.innerHTML = list.slice(0, 8).map(h => {
+    const dt = new Date(h.date + 'T00:00:00');
+    const day = dt.toLocaleDateString('en-GB', { day: '2-digit' });
+    const mon = dt.toLocaleDateString('en-GB', { month: 'short' });
+    const full = dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return '<div class="hol"><div class="d">' + day + '<span>' + mon + '</span></div>' +
+           '<div><div class="nm">' + esc(h.name) + '</div><div class="sub">' + esc(full) + '</div></div></div>';
+  }).join('');
+}
+
+function upcomingFallback(){
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = FALLBACK_HOLIDAYS.filter(h => h.date >= today);
+  // Bahut kam bache hon to poora saal dikhao
+  return upcoming.length >= 3 ? upcoming : FALLBACK_HOLIDAYS;
+}
+
+async function loadHolidays(){
+  const box = $('holWrap');
+  if (!CONFIG.server){
+    renderHolidays(upcomingFallback(), box);
+    return;
+  }
+  try{
+    const r = await fetch(CONFIG.server + '/api/holidays');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    const today = new Date().toISOString().slice(0, 10);
+    const list = (d.holidays || []).filter(h => h.date >= today).slice(0, 6);
+    if (!list.length){ renderHolidays(upcomingFallback(), box); return; }
+    box.innerHTML = list.map(h => {
+      const dt = new Date(h.date + 'T00:00:00');
+      const day = dt.toLocaleDateString('en-GB', { day: '2-digit' });
+      const mon = dt.toLocaleDateString('en-GB', { month: 'short' });
+      const full = dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      return '<div class="hol"><div class="d">' + day + '<span>' + mon + '</span></div>' +
+             '<div><div class="nm">' + esc(h.name) + '</div><div class="sub">' + esc(full) + '</div></div></div>';
+    }).join('');
+  }catch(e){
+    renderHolidays(upcomingFallback(), box);
+  }
+}
+
+/* ---------------- firebase auth ---------------- */
+async function waitForFB(){
+  for (let i = 0; i < 60; i++){
+    if (window.FBReady) return await window.FBReady;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("Firebase script load nahi hui - page reload karo");
+}
+
+async function initFirebase(){
+  const btn = $('gbtn');
+  if (!CONFIG.fb.apiKey || !CONFIG.fb.projectId || !CONFIG.fb.appId){
+    btn.innerHTML = '<button class="btn btn-primary" onclick="toggleSettings()">Add Firebase config</button>';
+    $('loginMsg').textContent = 'Firebase config chahiye (API key, Auth domain, Project ID, App ID).';
+    return;
+  }
+  try{
+    const FB = await waitForFB();
+    if (!FB.init(CONFIG.fb)) throw new Error('Firebase config adhoora hai');
+    btn.innerHTML = '<button class="btn btn-primary" onclick="signInWithGoogle()">Sign in with Google</button>';
+    $('loginMsg').textContent = '';
+    if (ID_TOKEN) loadDashboard();
+  }catch(e){
+    btn.innerHTML = '<button class="btn btn-primary" onclick="toggleSettings()">Fix Firebase config</button>';
+    $('loginMsg').textContent = 'Firebase load nahi hua: ' + e.message;
+  }
+}
+
+async function signInWithGoogle(){
+  try{
+    $('loginMsg').textContent = 'Google window khul rahi hai...';
+    const FB = await waitForFB();
+    const token = await FB.signIn();
+    ID_TOKEN = token;
+    LS.set('cits_token', token);
+    $('loginMsg').textContent = '';
+    await loadDashboard();
+  }catch(e){
+    $('loginMsg').textContent = 'Sign-in fail: ' + (e.message || e.code || 'unknown');
+  }
+}
+
+function logout(){
+  ID_TOKEN = '';
+  LS.del('cits_token');
+  $('dashView').classList.add('hide');
+  $('loginView').classList.remove('hide');
+  if (window.FBReady) window.FBReady.then(FB => { try { FB.signOut() } catch(e){} });
+}
+
+/* ---------------- phone login ---------------- */
+function togglePhoneMode(){
+  const box = $('phoneBox');
+  box.classList.toggle('hide');
+  const on = !box.classList.contains('hide');
+  $('phoneToggle').textContent = on ? 'Google se login karo' : 'Mobile number se login karo';
+  $('loginMsg').textContent = '';
+}
+
+function cleanPhone(raw){
+  const digits = String(raw || '').replace(/[^0-9]/g, '');
+  if (digits.length === 10) return '+91' + digits;
+  if (digits.length === 12 && digits.startsWith('91')) return '+' + digits;
+  if (digits.length > 10) return '+' + digits;
+  return '';
+}
+
+async function sendOtp(){
+  const phone = cleanPhone($('phoneInput').value);
+  if (!phone){ $('loginMsg').textContent = 'Sahi mobile number daalo (+91 ke saath ya 10 digit)'; return; }
+  $('loginMsg').textContent = 'OTP bheja ja raha hai...';
+  try{
+    const FB = await waitForFB();
+    await FB.sendOtp(phone);
+    $('otpBox').classList.remove('hide');
+    $('loginMsg').textContent = 'OTP bhej diya ' + phone + ' par';
+  }catch(e){
+    $('loginMsg').textContent = 'OTP fail: ' + (e.message || e.code || e);
+  }
+}
+
+async function verifyOtp(){
+  const code = String($('otpInput').value || '').replace(/[^0-9]/g, '');
+  if (code.length < 6){ $('loginMsg').textContent = '6 digit ka OTP daalo'; return; }
+  $('loginMsg').textContent = 'Verify ho raha hai...';
+  try{
+    const FB = await waitForFB();
+    const token = await FB.confirmOtp(code);
+    ID_TOKEN = token;
+    LS.set('cits_token', token);
+    $('loginMsg').textContent = '';
+    await loadDashboard();
+  }catch(e){
+    $('loginMsg').textContent = 'OTP galat ya expire: ' + (e.message || e.code || e);
+  }
+}
+
+/* ---------------- registration ---------------- */
+let regEmail = "";
+
+function toggleRegister(){
+  const box = $('regBox');
+  box.classList.toggle('hide');
+  const on = !box.classList.contains('hide');
+  $('regToggle').textContent = on ? 'Registration band karo' : 'Naya registration karo';
+  $('loginMsg').textContent = '';
+}
+
+async function startRegistration(){
+  const msg = $('regMsg');
+  const payload = {
+    name: $('rgName').value.trim(),
+    address: $('rgAddress').value.trim(),
+    citsRegNo: $('rgCits').value.trim(),
+    mobile: $('rgMobile').value.replace(/[^0-9]/g, '').slice(-10),
+    email: $('rgEmail').value.trim(),
+    trade: $('rgTrade').value,
+    gender: $('rgGender').value
+  };
+  if (!payload.name || !payload.address || !payload.citsRegNo || payload.mobile.length !== 10 || !payload.email || !payload.trade || !payload.gender){
+    msg.textContent = 'Saare fields bharo (mobile 10 digit, email sahi)';
+    return;
+  }
+  if (!CONFIG.server){ msg.textContent = 'Server URL set nahi hai - Server settings kholo'; return; }
+  msg.textContent = 'OTP bheja ja raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    regEmail = payload.email;
+    $('regOtpBox').classList.remove('hide');
+    msg.textContent = 'OTP bhej diya ' + regEmail + ' par (spam folder bhi dekho)';
+  }catch(e){
+    msg.textContent = 'Fail: ' + e.message;
+  }
+}
+
+async function verifyRegistration(){
+  const msg = $('regMsg');
+  const otp = $('rgOtp').value.replace(/[^0-9]/g, '');
+  if (otp.length !== 6){ msg.textContent = '6 digit OTP daalo'; return; }
+  msg.textContent = 'Verify ho raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register/verify-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: regEmail, otp: otp })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    msg.textContent = 'Registration ho gaya. Admin approval ka intezaar hai.';
+    $('regOtpBox').classList.add('hide');
+  }catch(e){
+    msg.textContent = 'Fail: ' + e.message;
+  }
+}
+
+async function sendVerifyLink(){
+  const msg = $('regMsg');
+  if (!regEmail){ msg.textContent = 'Pehle form submit karo'; return; }
+  msg.textContent = 'Verification link bheja ja raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register/send-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: regEmail })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    msg.textContent = 'Link bhej diya - email kholo aur button dabao (30 minute tak valid)';
+  }catch(e){
+    msg.textContent = 'Fail: ' + e.message;
+  }
+}
+
+async function checkVerifyLink(){
+  const params = new URLSearchParams(location.search);
+  const token = params.get('verify');
+  if (!token) return;
+  const msg = $('regMsg');
+  const box = $('regBox');
+  if (box) box.classList.remove('hide');
+  if (msg) msg.textContent = 'Email verify ho raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register/verify-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: token })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    if (msg) msg.textContent = 'Email verify ho gaya - admin approval ka intezaar hai.';
+    history.replaceState({}, '', location.pathname);
+  }catch(e){
+    if (msg) msg.textContent = 'Link verify fail: ' + e.message;
+  }
+}
+
+/* ---------------- dashboard ---------------- */
+async function loadDashboard(){
+  if (!CONFIG.server){ $('loginMsg').textContent = 'Add the server URL first.'; toggleSettings(); return; }
+  if (!ID_TOKEN){ $('loginMsg').textContent = 'Please sign in.'; return; }
+
+  try{
+    const r = await fetch(CONFIG.server + '/api/web-login?month=' + CONFIG.month, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + ID_TOKEN }
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+
+    $('loginView').classList.add('hide');
+    $('dashView').classList.remove('hide');
+    $('userName').textContent = d.user && d.user.name ? d.user.name.split(' ')[0] : 'Trainee';
+    $('userEmail').textContent = d.user ? d.user.email : '';
+    $('roleBadge').classList.toggle('hide', d.role !== 'admin');
+    TRAINEES = d.trainees || [];
+    const ocr = $('ocrCard');
+    if (ocr) ocr.classList.toggle('hide', d.role !== 'admin');
+    $('monthLabel').textContent = monthName(CONFIG.month);
+
+    const alert = $('dashAlert');
+    if (d.role === 'trainee' && d.linked === false){
+      alert.textContent = 'Your email is not linked to a trainee record yet. Ask the admin to add it.';
+      alert.classList.remove('hide');
+    } else alert.classList.add('hide');
+
+    const rows = d.rows || [];
+    const total = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    $('stPresent').textContent = total('present');
+    $('stAbsent').textContent = total('absent');
+    $('stLeave').textContent = num(total('leaveUsed'));
+    $('stLeft').textContent = num(total('leaveRemaining'));
+
+    $('dashRows').innerHTML = rows.length ? rows.map(r =>
+      '<tr>' +
+        '<td><strong>' + esc(r.name) + '</strong>' + (r.roll ? ' <span class="who">· ' + esc(r.roll) + '</span>' : '') + '</td>' +
+        '<td class="v-g">' + r.present + '</td>' +
+        '<td class="v-r">' + r.absent + '</td>' +
+        '<td>' + (r.halfDays || 0) + '</td>' +
+        '<td>' + (r.lateCount || 0) + '</td>' +
+        '<td>' + num(r.leaveUsed) + '</td>' +
+        '<td>' + num(r.leaveRemaining) + '</td>' +
+        '<td>' + esc(r.avgIn || '—') + '</td>' +
+        '<td>' + esc(r.avgOut || '—') + '</td>' +
+        '<td>' + (r.totalHours || 0) + '</td>' +
+      '</tr>').join('')
+      : '<tr><td colspan="10" style="text-align:center;color:#5B6B7A;padding:26px">No data for this month</td></tr>';
+
+    const today = d.today || [];
+    $('todayRows').innerHTML = today.length ? today.map(t =>
+      '<tr><td>' + esc(t.name) + '</td>' +
+      '<td class="' + (t.status === 'PRESENT' ? 'v-g' : (t.status === 'ABSENT' ? 'v-r' : 'v-a')) + '">' + esc(t.status) + '</td>' +
+      '<td>' + (t.inTime || '—') + '</td><td>' + (t.outTime || '—') + '</td></tr>').join('')
+      : '<tr><td colspan="4" style="text-align:center;color:#5B6B7A;padding:22px">No attendance recorded today</td></tr>';
+
+  }catch(e){
+    $('loginMsg').textContent = 'Could not load data: ' + e.message;
+    if (String(e.message).toLowerCase().includes('token')) logout();
+  }
+}
+
+function shiftMonth(delta){
+  const [y, m] = CONFIG.month.split('-').map(Number);
+  const dt = new Date(y, m - 1 + delta, 1);
+  CONFIG.month = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0');
+  loadDashboard();
+}
+
+/* ---------------- PWA ---------------- */
+let deferredPrompt = null;
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const btn = $("installBtn");
+  if (btn) btn.classList.remove("hide");
+});
+
+async function installApp(){
+  if (!deferredPrompt){ alert("Browser menu se 'Install app' chuno."); return; }
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  const btn = $("installBtn");
+  if (btn) btn.classList.add("hide");
+}
+
+/* ---------------- OCR (screenshot -> attendance) ---------------- */
+let TRAINEES = [];
+let IMPORT_ROWS = [];
+
+function normalizeTime(raw){
+  const m = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/.exec(raw);
+  if (!m) return null;
+  let h = parseInt(m[1], 10), min = parseInt(m[2], 10);
+  const mer = (m[3] || "").toUpperCase();
+  if (isNaN(h) || isNaN(min) || min > 59) return null;
+  if (mer === "PM" && h < 12) h += 12;
+  if (mer === "AM" && h === 12) h = 0;
+  if (h > 23) return null;
+  return String(h).padStart(2, "0") + ":" + String(min).padStart(2, "0");
+}
+
+function findDate(text){
+  let m = /(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (m) return m[1] + "-" + m[2] + "-" + m[3];
+  m = /(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(text);
+  if (m){
+    let y = parseInt(m[3], 10); if (y < 100) y += 2000;
+    const d = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12)
+      return y + "-" + String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+  }
+  const months = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+  m = /(\d{1,2})[\s\-\/]*([A-Za-z]{3,9})[\s\-\/]*(\d{2,4})/.exec(text);
+  if (m){
+    const mi = months.indexOf(m[2].slice(0, 3).toLowerCase());
+    if (mi >= 0){
+      let y = parseInt(m[3], 10); if (y < 100) y += 2000;
+      const d = parseInt(m[1], 10);
+      if (d >= 1 && d <= 31)
+        return y + "-" + String(mi + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+    }
+  }
+  return null;
+}
+
+function cleanName(raw){
+  let t = raw.replace(/[|•·:;*_=]/g, " ").replace(/\d/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length < 2 || !/[A-Za-z]/.test(t)) return null;
+  if (/\b(attendance|report|total|present|absent|leave|late|half|hours|worked|date|name|sr|no|emp|employee|id|shift|department|designation|company|page|month|year|summary)\b/i.test(t)) return null;
+  return t.slice(0, 40).trim();
+}
+
+function parseAttendanceText(text, fallbackDate){
+  const clean = text.replace(/\u00A0/g, " ").replace(/\t/g, " ");
+  const date = findDate(clean) || fallbackDate;
+  const inTok = /\b(in|check\s*in|checkin|punch\s*in|punchin|entry|arrival)\b/i;
+  const outTok = /\b(out|check\s*out|checkout|punch\s*out|punchout|exit|departure)\b/i;
+  const accs = {};
+  let pending = null;
+
+  clean.split("\n").forEach((lineRaw) => {
+    const line = lineRaw.trim();
+    if (!line) return;
+    const first = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/.exec(line);
+    if (!first){ const n = cleanName(line); if (n) pending = n; return; }
+
+    let namePart = line.slice(0, first.index).replace(inTok, " ").replace(outTok, " ");
+    const name = cleanName(namePart) || pending;
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (!accs[key]) accs[key] = { name: name, inT: null, outT: null };
+    pending = name;
+
+    const times = (line.match(/\d{1,2}:\d{2}(?::\d{2})?\s*([AaPp][Mm])?/g) || [])
+      .map(normalizeTime).filter(Boolean);
+    if (!times.length) return;
+
+    const inM = inTok.exec(line), outM = outTok.exec(line);
+    const after = (idx) => {
+      const tail = line.slice(idx);
+      const m = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/.exec(tail);
+      return m ? normalizeTime(m[0]) : null;
+    };
+
+    if (inM && outM){
+      accs[key].inT = after(inM.index) || times[0];
+      accs[key].outT = after(outM.index) || times[times.length - 1];
+    } else if (inM){
+      accs[key].inT = after(inM.index) || times[0];
+    } else if (outM){
+      accs[key].outT = after(outM.index) || times[times.length - 1];
+    } else if (!accs[key].inT){
+      accs[key].inT = times[0];
+    } else if (!accs[key].outT){
+      accs[key].outT = times[times.length - 1];
+    }
+  });
+
+  const rows = Object.values(accs).map((a) => {
+    let outT = a.outT;
+    if (a.inT && outT){
+      const [ih, im] = a.inT.split(":").map(Number);
+      let [oh, om] = outT.split(":").map(Number);
+      if (oh * 60 + om <= ih * 60 + im && oh * 60 + om < 720){
+        oh = (oh + 12) % 24;
+        outT = String(oh).padStart(2, "0") + ":" + String(om).padStart(2, "0");
+      }
+    }
+    return { name: a.name, inTime: a.inT, outTime: outT };
+  });
+
+  return { date: date, rows: rows };
+}
+
+function matchTrainee(name){
+  const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  const key = norm(name);
+  if (!key) return null;
+  let hit = TRAINEES.find((t) => norm(t.name) === key);
+  if (hit) return hit;
+  hit = TRAINEES.find((t) => norm(t.name).includes(key) || key.includes(norm(t.name)));
+  if (hit) return hit;
+  const tokens = key.split(" ").filter((w) => w.length > 2);
+  if (!tokens.length) return null;
+  return TRAINEES.find((t) => tokens.every((w) => norm(t.name).includes(w))) || null;
+}
+
+async function loadTesseract(){
+  if (window.Tesseract) return window.Tesseract;
+  await new Promise((resolve, reject) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    sc.onload = resolve;
+    sc.onerror = () => reject(new Error("OCR library load nahi hui (internet check karo)"));
+    document.head.appendChild(sc);
+  });
+  return window.Tesseract;
+}
+
+async function handleScreenshot(file){
+  if (!file) return;
+  const msg = $("ocrMsg");
+  msg.textContent = "Screenshot padha ja raha hai... (pehli baar 20-30 second lag sakte hain)";
+  $("ocrRows").innerHTML = "";
+  $("ocrActions").classList.add("hide");
+
+  try {
+    const T = await loadTesseract();
+    const worker = await T.createWorker("eng");
+    const res = await worker.recognize(file);
+    await worker.terminate();
+
+    const parsed = parseAttendanceText(res.data.text || "", new Date().toISOString().slice(0, 10));
+    IMPORT_ROWS = parsed.rows.map((r) => {
+      const t = matchTrainee(r.name);
+      return Object.assign({ trainee: t }, r);
+    });
+
+    if (!IMPORT_ROWS.length){
+      msg.textContent = "Screenshot me koi naam aur time nahi mila. Saaf screenshot try karo.";
+      return;
+    }
+
+    msg.textContent = IMPORT_ROWS.length + " row mili - date " + parsed.date;
+    $("ocrRows").innerHTML = IMPORT_ROWS.map((r, i) =>
+      '<div class="hol"><div><div class="nm">' + esc(r.name) + '</div>' +
+      '<div class="sub">In ' + (r.inTime || "--:--") + ' | Out ' + (r.outTime || "--:--") + ' | ' +
+      (r.trainee ? "match: " + esc(r.trainee.name) : "koi match nahi") + '</div></div></div>'
+    ).join("");
+    $("ocrActions").classList.remove("hide");
+    window.__importDate = parsed.date;
+  } catch (e) {
+    msg.textContent = "OCR fail: " + (e.message || e);
+  }
+}
+
+function clearImport(){
+  IMPORT_ROWS = [];
+  $("ocrRows").innerHTML = "";
+  $("ocrActions").classList.add("hide");
+  $("ocrMsg").textContent = "";
+  const f = $("ocrFile"); if (f) f.value = "";
+}
+
+async function saveImported(){
+  if (!IMPORT_ROWS.length) return;
+  const msg = $("ocrMsg");
+  msg.textContent = "Save ho raha hai...";
+  try {
+    const r = await fetch(CONFIG.server + "/api/web-attendance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ID_TOKEN },
+      body: JSON.stringify({
+        date: window.__importDate || new Date().toISOString().slice(0, 10),
+        records: IMPORT_ROWS.map((x) => ({ name: x.name, in: x.inTime, out: x.outTime }))
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    msg.textContent = d.saved + " record save ho gaye";
+    clearImport();
+    await loadDashboard();
+  } catch (e) {
+    msg.textContent = "Save fail: " + (e.message || e);
+  }
+}
+
+/* ---------------- boot ---------------- */
+/* Setup mode: sirf tab dikhta hai jab ?setup=1 ho ya config save na ho */
+(function setupMode(){
+  const wantsSetup = new URLSearchParams(location.search).has("setup");
+  const notConfigured = !CONFIG.fb.apiKey || !CONFIG.fb.projectId || !CONFIG.fb.appId;
+  if (wantsSetup || notConfigured){
+    const h = $("setupHint"); if (h) h.classList.remove("hide");
+    const g = $("setupHelp"); if (g) g.classList.remove("hide");
+  }
+})();
+
+loadHolidays();
+checkVerifyLink();
+if (document.readyState === "complete") initFirebase();
+else window.addEventListener("load", initFirebase);
+</script>
+</body>
+</html>
