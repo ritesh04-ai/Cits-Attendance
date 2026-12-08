@@ -170,7 +170,13 @@
   .settings input:focus{outline:2px solid #BFD4E8;outline-offset:1px}
   .row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
   .hide{display:none !important}
-  .rg{width:100%;padding:10px 12px;border:1px solid #D9E2EC;border-radius:10px;font-size:13.5px;font-family:inherit;margin-bottom:8px;background:#FBFCFE}
+  .rg-head{font-size:15px;font-weight:700;color:#0F4C81;margin-bottom:4px}
+  .rg-note{font-size:12.5px;color:#5B6B7A;margin-bottom:14px}
+  .rg-grid{display:grid;grid-template-columns:1fr;gap:10px}
+  @media(min-width:520px){.rg-grid{grid-template-columns:1fr 1fr}.rg-full{grid-column:1 / -1}}
+  .rg-field label{display:block;font-size:11.5px;font-weight:700;color:#5B6B7A;letter-spacing:.4px;text-transform:uppercase;margin-bottom:5px}
+  .rg-field input,.rg-field select{width:100%;padding:10px 12px;border:1px solid #D9E2EC;border-radius:10px;font-size:13.5px;font-family:inherit;background:#FBFCFE;color:#12212E}
+  .rg-submit{width:100%;margin-top:14px}
 
   details.help{max-width:760px;margin:26px auto 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 22px}
   details.help summary{cursor:pointer;font-weight:700;font-size:14.5px;list-style:none}
@@ -219,7 +225,7 @@
       <a href="#portal">Portal</a>
     </nav>
     <button class="btn btn-ghost btn-sm hide" id="installBtn" onclick="installApp()">Install app</button>
-    <a class="btn btn-primary btn-sm" href="#portal">Sign in</a>
+    <a class="btn btn-primary btn-sm" href="#portal">Sign up</a>
   </div>
 </header>
 
@@ -265,57 +271,70 @@
     <div id="loginView">
       <div class="login">
         <h2>Trainee portal</h2>
-        <p>Sign in with your Google account to see your attendance, in / out time and remaining leave.</p>
-        <div id="gbtn"></div>
+        <p>Naya trainee? Pehle registration karo — sirf ek baar. Admin approve karega, phir login chalega.</p>
 
-        <div class="hint" style="margin-top:14px">
-          <button class="linkbtn" id="phoneToggle" onclick="togglePhoneMode()">Mobile number se login karo</button>
-        </div>
+        <button class="btn btn-primary" style="width:100%" id="regToggle" onclick="toggleRegister()">Register karo (naya trainee)</button>
 
-        <div id="phoneBox" class="hide" style="margin-top:16px;text-align:left">
-          <label style="display:block;font-size:12px;font-weight:600;color:#5B6B7A;margin-bottom:5px">Mobile number</label>
-          <input id="phoneInput" type="tel" inputmode="numeric" placeholder="+919876543210"
-                 style="width:100%;padding:11px 13px;border:1px solid #D9E2EC;border-radius:10px;font-size:14px;font-family:inherit">
-          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:10px" onclick="sendOtp()">OTP bhejo</button>
+<div id="regBox" class="hide" style="margin-top:18px;text-align:left">
+          <div class="rg-head">New trainee registration</div>
+          <div class="rg-note">Ek hi baar bharna hai. Admin aapka CITS number verify karke approve karega.</div>
 
-          <div id="otpBox" class="hide" style="margin-top:12px">
-            <label style="display:block;font-size:12px;font-weight:600;color:#5B6B7A;margin-bottom:5px">OTP (6 digit)</label>
-            <input id="otpInput" type="tel" inputmode="numeric" placeholder="123456"
-                   style="width:100%;padding:11px 13px;border:1px solid #D9E2EC;border-radius:10px;font-size:14px;font-family:inherit">
-            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:10px;background:#1E7F4F" onclick="verifyOtp()">Verify karo aur login</button>
+          <div class="rg-grid">
+            <div class="rg-field">
+              <label>Full name</label>
+              <input id="rgName" placeholder="e.g. Rahul Sharma">
+            </div>
+            <div class="rg-field">
+              <label>Gender</label>
+              <select id="rgGender">
+                <option value="">Select</option>
+                <option>Male</option><option>Female</option><option>Other</option>
+              </select>
+            </div>
+            <div class="rg-field">
+              <label>CITS registration number</label>
+              <input id="rgCits" placeholder="e.g. CITS/2026/1234">
+            </div>
+            <div class="rg-field">
+              <label>Trade</label>
+              <select id="rgTrade">
+                <option value="">Select trade</option><option>Aeronautical Structure & Equipment Fitter</option><option>Architectural Draughtsman</option><option>Catering & Hospitality</option><option>Computer Aided Embroidery and Designing</option><option>Computer Hardware & Network Maintenance</option><option>Computer Software Applications</option><option>Cosmetology</option><option>Desktop Publishing Operator</option><option>Draughtsman Civil</option><option>Draughtsman (Mechanical)</option><option>Dress Making</option><option>Electrician</option><option>Electrician - Power Distribution</option><option>Electronics Mechanic</option><option>Fashion Design and Technology</option><option>Fitter</option><option>Foundryman</option><option>Fruits & Vegetables Processing</option><option>Information Technology</option><option>Instrument Mechanic</option><option>Interior Design & Decoration</option><option>Machinist & Operator Advance Machine Tool</option><option>Machinist Grinder</option><option>Mechanic Agricultural Machinery</option><option>Mechanic Diesel</option><option>Mechanic Machine Tool Maintenance</option><option>Mechanic Motor Vehicle</option><option>Mechanic Refrigeration & Air-conditioning</option><option>Mechanic Tractor</option><option>Office Management</option><option>Painting Technology</option><option>Plumber</option><option>Reading of Drawing and Arithmetic</option><option>Secretarial Practice (Hindi)</option><option>Sewing Technology</option><option>Sheet Metal Worker</option><option>Surface Ornamentation Techniques</option><option>Surveyor</option><option>Tool and Die Maker</option><option>Turner</option><option>Welder</option><option>Wood Work Technician</option>
+              </select>
+            </div>
+            <div class="rg-field">
+              <label>Mobile number</label>
+              <input id="rgMobile" type="tel" inputmode="numeric" placeholder="10 digit number">
+            </div>
+            <div class="rg-field">
+              <label>Email</label>
+              <input id="rgEmail" type="email" placeholder="you@example.com">
+            </div>
+            <div class="rg-field">
+              <label>NSTI / Institute</label>
+              <select id="rgInstitute" onchange="toggleInstituteOther()">
+                <option value="">Select institute</option><optgroup label="NSTI - General (co-ed)"><option>NSTI Bengaluru (Yeshwanthpur)</option><option>NSTI Bhubaneswar</option><option>NSTI Calicut</option><option>NSTI Chennai (Guindy)</option><option>NSTI Dehradun</option><option>NSTI Haldwani</option><option>NSTI Kolkata (Howrah)</option><option>NSTI(R) Ramanthapur, Hyderabad</option><option>NSTI(V) Vidyanagar, Hyderabad</option><option>NSTI Jamshedpur</option><option>NSTI Jodhpur</option><option>NSTI Kanpur</option><option>NSTI Ludhiana</option><option>NSTI Mumbai (Sion)</option><option>NSTI Chennai Extension Centre, Puducherry</option></optgroup><optgroup label="NSTI for Women (W)"><option>NSTI(W) Agartala</option><option>NSTI(W) Allahabad</option><option>NSTI(W) Bangalore (Hosur Road)</option><option>NSTI(W) Goa (Farmagudi)</option><option>NSTI(W) Hyderabad</option><option>NSTI(W) Indore</option><option>NSTI(W) Jaipur</option><option>NSTI(W) Jammu</option><option>NSTI(W) Kolkata (Salt Lake)</option><option>NSTI(W) Mumbai (Dadar)</option><option>NSTI(W) Noida</option><option>NSTI(W) Panipat</option><option>NSTI(W) Patna</option><option>NSTI(W) Rajpura</option><option>NSTI(W) Shimla</option><option>NSTI(W) Trichy</option><option>NSTI(W) Thiruvananthapuram</option><option>NSTI(W) Tura</option><option>NSTI(W) Vadodara</option></optgroup><option value="Other">Other (IToT / not listed)</option>
+              </select>
+              <input id="rgInstituteOther" class="hide" style="margin-top:8px" placeholder="Institute name likho">
+            </div>
+            <div class="rg-field">
+              <label>Institute city / address</label>
+              <input id="rgInstituteAddr" placeholder="e.g. Vikhroli, Mumbai">
+            </div>
+            <div class="rg-field rg-full">
+              <label>Home address</label>
+              <input id="rgAddress" placeholder="House, street, city, PIN">
+            </div>
           </div>
-        </div>
 
-        <div class="hint" style="margin-top:12px">
-          <button class="linkbtn" id="regToggle" onclick="toggleRegister()">Naya registration karo</button>
-        </div>
+          <button class="btn btn-primary btn-sm rg-submit" onclick="startRegistration()">Send email OTP</button>
 
-        <div id="regBox" class="hide" style="margin-top:16px;text-align:left">
-          <div style="font-size:12.5px;color:#5B6B7A;margin-bottom:10px">
-            Ek hi baar registration karna hai. Admin approve karega, phir login chalega.
-          </div>
-          <input id="rgName" placeholder="Poora naam" class="rg">
-          <input id="rgAddress" placeholder="Address" class="rg">
-          <input id="rgCits" placeholder="CITS registration number" class="rg">
-          <input id="rgMobile" type="tel" inputmode="numeric" placeholder="Mobile number (10 digit)" class="rg">
-          <input id="rgEmail" type="email" placeholder="Email" class="rg">
-          <select id="rgTrade" class="rg">
-            <option value="">Trade chuno</option>
-            <option>Electrician</option><option>Fitter</option><option>Welder</option>
-            <option>Turner</option><option>Machinist</option><option>Draughtsman</option>
-            <option>COPA</option><option>Mechanic Motor Vehicle</option><option>Other</option>
-          </select>
-          <select id="rgGender" class="rg">
-            <option value="">Gender chuno</option>
-            <option>Male</option><option>Female</option><option>Other</option>
-          </select>
-
-          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px" onclick="startRegistration()">Email OTP bhejo</button>
-
-          <div id="regOtpBox" class="hide" style="margin-top:12px">
-            <input id="rgOtp" type="tel" inputmode="numeric" placeholder="Email par aaya 6 digit OTP" class="rg">
-            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px;background:#1E7F4F" onclick="verifyRegistration()">Verify karke registration poora karo</button>
-            <div class="hint" style="text-align:center;margin-top:8px">
+          <div id="regOtpBox" class="hide" style="margin-top:14px">
+            <div class="rg-field">
+              <label>Email OTP (6 digit)</label>
+              <input id="rgOtp" type="tel" inputmode="numeric" placeholder="123456">
+            </div>
+            <button class="btn btn-primary btn-sm rg-submit" style="background:#1E7F4F" onclick="verifyRegistration()">Verify and complete registration</button>
+            <div class="hint" style="text-align:center;margin-top:10px">
               OTP nahi aaya? <button class="linkbtn" onclick="sendVerifyLink()">Email verification link bhejo</button>
             </div>
           </div>
@@ -795,6 +814,14 @@ function toggleRegister(){
   $('loginMsg').textContent = '';
 }
 
+function toggleInstituteOther(){
+  const sel = $('rgInstitute');
+  const other = $('rgInstituteOther');
+  if (!sel || !other) return;
+  if (sel.value === 'Other') other.classList.remove('hide');
+  else other.classList.add('hide');
+}
+
 async function startRegistration(){
   const msg = $('regMsg');
   const payload = {
@@ -804,10 +831,14 @@ async function startRegistration(){
     mobile: $('rgMobile').value.replace(/[^0-9]/g, '').slice(-10),
     email: $('rgEmail').value.trim(),
     trade: $('rgTrade').value,
-    gender: $('rgGender').value
+    gender: $('rgGender').value,
+    institute: ($('rgInstitute').value === 'Other'
+      ? ($('rgInstituteOther').value.trim() || 'Other')
+      : $('rgInstitute').value),
+    instituteAddress: $('rgInstituteAddr').value.trim()
   };
-  if (!payload.name || !payload.address || !payload.citsRegNo || payload.mobile.length !== 10 || !payload.email || !payload.trade || !payload.gender){
-    msg.textContent = 'Saare fields bharo (mobile 10 digit, email sahi)';
+  if (!payload.name || !payload.address || !payload.citsRegNo || payload.mobile.length !== 10 || !payload.email || !payload.trade || !payload.gender || !payload.institute){
+    msg.textContent = 'Saare fields bharo (institute, mobile 10 digit, email sahi)';
     return;
   }
   if (!CONFIG.server){ msg.textContent = 'Server URL set nahi hai - Server settings kholo'; return; }
