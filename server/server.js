@@ -356,13 +356,13 @@ function dashboardHtml() {
 
   <div class="card"><h3>Monthly summary</h3>
     <table><thead><tr><th>Trainee</th><th>Present</th><th>Absent</th><th>Half</th><th>Leave liye</th><th>Leave bache</th><th>Working days</th></tr></thead>
-    <tbody id="rows"><tr><td colspan="7" class="muted">Data nahi</td></tr></tbody></table>
+    <tbody id="rows"><tr><td colspan="8" class="muted">Data nahi</td></tr></tbody></table>
   </div>
 
   <div class="card"><h3>Registrations (approval)</h3>
     <p class="muted" style="margin-top:-4px">Trainee ka CITS number verify karke Approve ya Reject dabao.</p>
-    <table><thead><tr><th>Naam</th><th>CITS no.</th><th>Mobile</th><th>Email</th><th>Trade</th><th>Status</th><th></th></tr></thead>
-    <tbody id="regs"><tr><td colspan="7" class="muted">Data nahi</td></tr></tbody></table>
+    <table><thead><tr><th>Naam</th><th>CITS no.</th><th>Institute</th><th>Mobile</th><th>Email</th><th>Trade</th><th>Status</th><th></th></tr></thead>
+    <tbody id="regs"><tr><td colspan="8" class="muted">Data nahi</td></tr></tbody></table>
   </div>
 
   <div class="card"><h3>CNDGT holidays</h3>
@@ -399,7 +399,7 @@ async function load(){
       '<tr><td>'+esc(r.name)+'<div class="muted">'+esc(r.roll||'')+'</div></td>'+
       '<td class="p">'+r.present+'</td><td class="a">'+r.absent+'</td><td>'+r.halfDays+'</td>'+
       '<td class="l">'+r.leaveUsed+'</td><td>'+r.leaveRemaining+'</td><td>'+r.workingDays+'</td></tr>').join('')
-      : '<tr><td colspan="7" class="muted">Koi trainee nahi</td></tr>';
+      : '<tr><td colspan="8" class="muted">Koi trainee nahi</td></tr>';
 
     await loadHolidays();
     await loadRegs();
@@ -419,12 +419,13 @@ async function loadRegs(){
           '<button class="ghost" onclick="approveReg(\'' + r.email + '\',\'reject\')">Reject</button>'
         : '';
       return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.citsRegNo || '') + '</td>' +
+        '<td>' + esc(r.institute || '-') + '</td>' +
         '<td>' + esc(r.mobile || '') + '</td><td>' + esc(r.email) + '</td>' +
         '<td>' + esc(r.trade || '') + '</td>' +
         '<td class="' + cls + '">' + esc(st) + '</td><td>' + btns + '</td></tr>';
-    }).join('') : '<tr><td colspan="7" class="muted">Koi registration nahi</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="muted">Koi registration nahi</td></tr>';
   }catch(e){
-    document.getElementById('regs').innerHTML = '<tr><td colspan="7" class="muted">Load fail: ' + esc(e.message) + '</td></tr>';
+    document.getElementById('regs').innerHTML = '<tr><td colspan="8" class="muted">Load fail: ' + esc(e.message) + '</td></tr>';
   }
 }
 
@@ -560,6 +561,8 @@ const server = http.createServer(async (req, res) => {
       const email = String(b.email || "").trim().toLowerCase();
       const trade = String(b.trade || "").trim();
       const gender = String(b.gender || "").trim();
+      const institute = String(b.institute || "").trim();
+      const instituteAddress = String(b.instituteAddress || "").trim();
 
       if (name.length < 3) return json(res, 400, { error: "Poora naam daalo" });
       if (address.length < 5) return json(res, 400, { error: "Address daalo" });
@@ -574,7 +577,7 @@ const server = http.createServer(async (req, res) => {
       if (regs.some((r) => r.mobile === mobile)) return json(res, 409, { error: "Is mobile number se registration pehle ho chuka hai" });
 
       const otp = String(Math.floor(100000 + Math.random() * 900000));
-      const payload = { name, address, citsRegNo: citsNo, mobile, email, trade, gender };
+      const payload = { name, address, citsRegNo: citsNo, mobile, email, trade, gender, institute, instituteAddress };
       pendingRegs.set(email, payload);
       pendingOtps.set(email, {
         otp: otp,
@@ -728,6 +731,8 @@ const server = http.createServer(async (req, res) => {
         email: email,
         trade: String(b.trade || "").trim(),
         gender: String(b.gender || "").trim(),
+        institute: String(b.institute || "").trim(),
+        instituteAddress: String(b.instituteAddress || "").trim(),
         status: "approved",
         emailVerified: true,
         via: "admin",
