@@ -81,6 +81,11 @@ object AttendanceParser {
                 }
                 inMatch != null -> acc.inT = firstTimeAfter(line, inMatch.range.first) ?: times.first()
                 outMatch != null -> acc.outT = firstTimeAfter(line, outMatch.range.first) ?: times.last()
+                acc.inT == null && times.size >= 2 -> {
+                    // IN/OUT token nahi hai par do time hain: pehla in, doosra out
+                    acc.inT = times.first()
+                    acc.outT = times.last()
+                }
                 acc.inT == null -> acc.inT = times.first()
                 acc.outT == null -> acc.outT = times.last()
             }

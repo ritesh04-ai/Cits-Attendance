@@ -170,7 +170,14 @@
   .settings input:focus{outline:2px solid #BFD4E8;outline-offset:1px}
   .row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
   .hide{display:none !important}
-  .rg{width:100%;padding:10px 12px;border:1px solid #D9E2EC;border-radius:10px;font-size:13.5px;font-family:inherit;margin-bottom:8px;background:#FBFCFE}
+  .rg-head{font-size:15px;font-weight:700;color:#0F4C81;margin-bottom:4px}
+  .rg-note{font-size:12.5px;color:#5B6B7A;margin-bottom:14px}
+  .rg-grid{display:grid;grid-template-columns:1fr;gap:10px}
+  @media(min-width:520px){.rg-grid{grid-template-columns:1fr 1fr}.rg-full{grid-column:1 / -1}}
+  .rg-field label{display:block;font-size:11.5px;font-weight:700;color:#5B6B7A;letter-spacing:.4px;text-transform:uppercase;margin-bottom:5px}
+  .rg-field input,.rg-field select{width:100%;padding:10px 12px;border:1px solid #D9E2EC;border-radius:10px;font-size:13.5px;font-family:inherit;background:#FBFCFE;color:#12212E}
+  .rg-submit{width:100%;margin-top:14px}
+  .rg-step{font-size:13px;font-weight:700;color:#0F4C81;margin:18px 0 8px;padding-top:14px;border-top:1px solid #E7EEF5}
 
   details.help{max-width:760px;margin:26px auto 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 22px}
   details.help summary{cursor:pointer;font-weight:700;font-size:14.5px;list-style:none}
@@ -219,7 +226,7 @@
       <a href="#portal">Portal</a>
     </nav>
     <button class="btn btn-ghost btn-sm hide" id="installBtn" onclick="installApp()">Install app</button>
-    <a class="btn btn-primary btn-sm" href="#portal">Sign in</a>
+    <a class="btn btn-primary btn-sm" href="#portal">Sign up</a>
   </div>
 </header>
 
@@ -264,65 +271,116 @@
 
     <div id="loginView">
       <div class="login">
-        <h2>Trainee portal</h2>
-        <p>Sign in with your Google account to see your attendance, in / out time and remaining leave.</p>
-        <div id="gbtn"></div>
+                <h2>Trainee portal</h2>
+        <p>New trainee? Register first — one time only. The admin verifies and approves you, then you can sign in.</p>
 
-        <div class="hint" style="margin-top:14px">
-          <button class="linkbtn" id="phoneToggle" onclick="togglePhoneMode()">Mobile number se login karo</button>
-        </div>
+        <button class="btn btn-primary" style="width:100%" id="regToggle" onclick="toggleRegister()">Registration</button>
 
-        <div id="phoneBox" class="hide" style="margin-top:16px;text-align:left">
-          <label style="display:block;font-size:12px;font-weight:600;color:#5B6B7A;margin-bottom:5px">Mobile number</label>
-          <input id="phoneInput" type="tel" inputmode="numeric" placeholder="+919876543210"
-                 style="width:100%;padding:11px 13px;border:1px solid #D9E2EC;border-radius:10px;font-size:14px;font-family:inherit">
-          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:10px" onclick="sendOtp()">OTP bhejo</button>
+<div id="regBox" class="hide" style="margin-top:18px;text-align:left">
+          <div class="rg-head">Trainee registration</div>
+          <div class="rg-note">Fill this once. You must verify your mobile number and email. The admin then checks your CITS number and approves you.</div>
 
-          <div id="otpBox" class="hide" style="margin-top:12px">
-            <label style="display:block;font-size:12px;font-weight:600;color:#5B6B7A;margin-bottom:5px">OTP (6 digit)</label>
-            <input id="otpInput" type="tel" inputmode="numeric" placeholder="123456"
-                   style="width:100%;padding:11px 13px;border:1px solid #D9E2EC;border-radius:10px;font-size:14px;font-family:inherit">
-            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:10px;background:#1E7F4F" onclick="verifyOtp()">Verify karo aur login</button>
+          <div class="rg-grid">
+            <div class="rg-field">
+              <label>Full name</label>
+              <input id="rgName" placeholder="e.g. Rahul Sharma">
+            </div>
+            <div class="rg-field">
+              <label>Gender</label>
+              <select id="rgGender">
+                <option value="">Select</option>
+                <option>Male</option><option>Female</option><option>Other</option>
+              </select>
+            </div>
+            <div class="rg-field">
+              <label>CITS registration number</label>
+              <input id="rgCits" placeholder="e.g. CITS/2026/1234">
+            </div>
+            <div class="rg-field">
+              <label>Trade</label>
+              <select id="rgTrade">
+                <option value="">Select trade</option><option>Aeronautical Structure & Equipment Fitter</option><option>Architectural Draughtsman</option><option>Catering & Hospitality</option><option>Computer Aided Embroidery and Designing</option><option>Computer Hardware & Network Maintenance</option><option>Computer Software Applications</option><option>Cosmetology</option><option>Desktop Publishing Operator</option><option>Draughtsman Civil</option><option>Draughtsman (Mechanical)</option><option>Dress Making</option><option>Electrician</option><option>Electrician - Power Distribution</option><option>Electronics Mechanic</option><option>Fashion Design and Technology</option><option>Fitter</option><option>Foundryman</option><option>Fruits & Vegetables Processing</option><option>Information Technology</option><option>Instrument Mechanic</option><option>Interior Design & Decoration</option><option>Machinist & Operator Advance Machine Tool</option><option>Machinist Grinder</option><option>Mechanic Agricultural Machinery</option><option>Mechanic Diesel</option><option>Mechanic Machine Tool Maintenance</option><option>Mechanic Motor Vehicle</option><option>Mechanic Refrigeration & Air-conditioning</option><option>Mechanic Tractor</option><option>Office Management</option><option>Painting Technology</option><option>Plumber</option><option>Reading of Drawing and Arithmetic</option><option>Secretarial Practice (Hindi)</option><option>Sewing Technology</option><option>Sheet Metal Worker</option><option>Surface Ornamentation Techniques</option><option>Surveyor</option><option>Tool and Die Maker</option><option>Turner</option><option>Welder</option><option>Wood Work Technician</option>
+              
+              </select>
+            </div>
+            <div class="rg-field">
+              <label>Mobile number</label>
+              <input id="rgMobile" type="tel" inputmode="numeric" placeholder="10 digit number">
+            </div>
+            <div class="rg-field">
+              <label>Email</label>
+              <input id="rgEmail" type="email" placeholder="you@example.com">
+            </div>
+            <div class="rg-field">
+              <label>NSTI / Institute</label>
+              <select id="rgInstitute" onchange="toggleInstituteOther()">
+                <option value="">Select institute</option><optgroup label="NSTI - General (co-ed)"><option>NSTI Bengaluru (Yeshwanthpur)</option><option>NSTI Bhubaneswar</option><option>NSTI Calicut</option><option>NSTI Chennai (Guindy)</option><option>NSTI Dehradun</option><option>NSTI Haldwani</option><option>NSTI Kolkata (Howrah)</option><option>NSTI(R) Ramanthapur, Hyderabad</option><option>NSTI(V) Vidyanagar, Hyderabad</option><option>NSTI Jamshedpur</option><option>NSTI Jodhpur</option><option>NSTI Kanpur</option><option>NSTI Ludhiana</option><option>NSTI Mumbai (Sion)</option><option>NSTI Chennai Extension Centre, Puducherry</option></optgroup><optgroup label="NSTI for Women (W)"><option>NSTI(W) Agartala</option><option>NSTI(W) Allahabad</option><option>NSTI(W) Bangalore (Hosur Road)</option><option>NSTI(W) Goa (Farmagudi)</option><option>NSTI(W) Hyderabad</option><option>NSTI(W) Indore</option><option>NSTI(W) Jaipur</option><option>NSTI(W) Jammu</option><option>NSTI(W) Kolkata (Salt Lake)</option><option>NSTI(W) Mumbai (Dadar)</option><option>NSTI(W) Noida</option><option>NSTI(W) Panipat</option><option>NSTI(W) Patna</option><option>NSTI(W) Rajpura</option><option>NSTI(W) Shimla</option><option>NSTI(W) Trichy</option><option>NSTI(W) Thiruvananthapuram</option><option>NSTI(W) Tura</option><option>NSTI(W) Vadodara</option></optgroup>
+                <option value="Other">Other (IToT / not listed)</option>
+              </select>
+              <input id="rgInstituteOther" class="hide" style="margin-top:8px" placeholder="Enter institute name">
+            </div>
+            <div class="rg-field">
+              <label>Institute city / address</label>
+              <input id="rgInstituteAddr" placeholder="e.g. Vikhroli, Mumbai">
+            </div>
+            <div class="rg-field rg-full">
+              <label>Home address</label>
+              <input id="rgAddress" placeholder="House, street, city, PIN">
+            </div>
           </div>
-        </div>
 
-        <div class="hint" style="margin-top:12px">
-          <button class="linkbtn" id="regToggle" onclick="toggleRegister()">Naya registration karo</button>
-        </div>
-
-        <div id="regBox" class="hide" style="margin-top:16px;text-align:left">
-          <div style="font-size:12.5px;color:#5B6B7A;margin-bottom:10px">
-            Ek hi baar registration karna hai. Admin approve karega, phir login chalega.
+          <div class="rg-step">Step 1 - Verify your mobile number</div>
+          <button class="btn btn-primary btn-sm rg-submit" onclick="regSendMobileOtp()">Send OTP to mobile</button>
+          <div id="rgMobileBox" class="hide" style="margin-top:12px">
+            <div class="rg-field">
+              <label>Mobile OTP (6 digit)</label>
+              <input id="rgMobileOtp" type="tel" inputmode="numeric" placeholder="123456">
+            </div>
+            <button class="btn btn-primary btn-sm rg-submit" style="background:#1E7F4F" onclick="regVerifyMobileOtp()">Confirm mobile OTP</button>
           </div>
-          <input id="rgName" placeholder="Poora naam" class="rg">
-          <input id="rgAddress" placeholder="Address" class="rg">
-          <input id="rgCits" placeholder="CITS registration number" class="rg">
-          <input id="rgMobile" type="tel" inputmode="numeric" placeholder="Mobile number (10 digit)" class="rg">
-          <input id="rgEmail" type="email" placeholder="Email" class="rg">
-          <select id="rgTrade" class="rg">
-            <option value="">Trade chuno</option>
-            <option>Electrician</option><option>Fitter</option><option>Welder</option>
-            <option>Turner</option><option>Machinist</option><option>Draughtsman</option>
-            <option>COPA</option><option>Mechanic Motor Vehicle</option><option>Other</option>
-          </select>
-          <select id="rgGender" class="rg">
-            <option value="">Gender chuno</option>
-            <option>Male</option><option>Female</option><option>Other</option>
-          </select>
+          <div class="hint" id="rgMobileMsg"></div>
 
-          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px" onclick="startRegistration()">Email OTP bhejo</button>
-
+          <div class="rg-step">Step 2 - Verify your email</div>
+          <button class="btn btn-primary btn-sm rg-submit" id="rgEmailSend" onclick="startRegistration()" disabled>Send OTP to email</button>
           <div id="regOtpBox" class="hide" style="margin-top:12px">
-            <input id="rgOtp" type="tel" inputmode="numeric" placeholder="Email par aaya 6 digit OTP" class="rg">
-            <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px;background:#1E7F4F" onclick="verifyRegistration()">Verify karke registration poora karo</button>
-            <div class="hint" style="text-align:center;margin-top:8px">
-              OTP nahi aaya? <button class="linkbtn" onclick="sendVerifyLink()">Email verification link bhejo</button>
+            <div class="rg-field">
+              <label>Email OTP (6 digit)</label>
+              <input id="rgOtp" type="tel" inputmode="numeric" placeholder="123456">
+            </div>
+            <button class="btn btn-primary btn-sm rg-submit" style="background:#1E7F4F" onclick="verifyRegistration()">Verify email and complete registration</button>
+            <div class="hint" style="text-align:center;margin-top:10px">
+              Did not get the OTP? <button class="linkbtn" onclick="sendVerifyLink()">Send a verification link</button>
             </div>
           </div>
           <div class="hint" id="regMsg"></div>
+          <div id="regRecaptcha"></div>
         </div>
 
-        <div class="hint" id="loginMsg"></div>
+        <div class="hint" style="margin-top:18px;text-align:center;color:#8A97A5">— or if you already have an account —</div>
+
+        <div id="gbtn"></div>
+
+        <div class="hint" style="margin-top:16px">
+          <button class="linkbtn" id="phoneToggle" onclick="togglePhoneMode()">Sign in with mobile number</button>
+        </div>
+
+        <div id="phoneBox" class="hide" style="margin-top:14px;text-align:left">
+          <div class="rg-field">
+            <label>Mobile number</label>
+            <input id="phoneInput" type="tel" inputmode="numeric" placeholder="+919876543210">
+          </div>
+          <button class="btn btn-primary btn-sm rg-submit" onclick="sendOtp()">Send OTP</button>
+
+          <div id="otpBox" class="hide" style="margin-top:12px">
+            <div class="rg-field">
+              <label>OTP (6 digit)</label>
+              <input id="otpInput" type="tel" inputmode="numeric" placeholder="123456">
+            </div>
+            <button class="btn btn-primary btn-sm rg-submit" style="background:#1E7F4F" onclick="verifyOtp()">Verify and sign in</button>
+          </div>
+        </div>
+
+<div class="hint" id="loginMsg"></div>
         <div class="hint hide" id="setupHint"><button class="linkbtn" onclick="toggleSettings()">Server settings</button></div>
       </div>
 
@@ -383,12 +441,12 @@
 
       <div id="ocrCard" class="settings hide" style="max-width:none;margin-top:18px">
         <h3>Screenshot se attendance</h3>
-        <p>Biometric ya attendance app ka screenshot chuno. Naam, in-time aur out-time browser me hi padhe jayenge.</p>
+        <p>Choose a screenshot from the biometric or attendance app. Names, in-time and out-time are read in the browser.</p>
         <input id="ocrFile" type="file" accept="image/*" onchange="handleScreenshot(this.files[0])" style="padding:8px">
         <div class="hint" id="ocrMsg"></div>
         <div id="ocrRows" style="margin-top:14px"></div>
         <div class="row hide" id="ocrActions">
-          <button class="btn btn-primary btn-sm" onclick="saveImported()">Attendance save karo</button>
+          <button class="btn btn-primary btn-sm" onclick="saveImported()">Save attendance</button>
           <button class="btn btn-ghost btn-sm" onclick="clearImport()">Clear</button>
         </div>
       </div>
@@ -554,7 +612,7 @@ window.FBReady = (async () => {
     return true;
   }
   async function confirmOtp(code){
-    if (!confirmation) throw new Error("Pehle OTP bhejo");
+    if (!confirmation) throw new Error("Send the OTP first");
     const res = await confirmation.confirm(code);
     return res.user.getIdToken();
   }
@@ -693,14 +751,14 @@ async function waitForFB(){
     if (window.FBReady) return await window.FBReady;
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error("Firebase script load nahi hui - page reload karo");
+  throw new Error("Firebase script did not load. Reload the page.");
 }
 
 async function initFirebase(){
   const btn = $('gbtn');
   if (!CONFIG.fb.apiKey || !CONFIG.fb.projectId || !CONFIG.fb.appId){
     btn.innerHTML = '<button class="btn btn-primary" onclick="toggleSettings()">Add Firebase config</button>';
-    $('loginMsg').textContent = 'Firebase config chahiye (API key, Auth domain, Project ID, App ID).';
+    $('loginMsg').textContent = 'Firebase config required (API key, Auth domain, Project ID, App ID).';
     return;
   }
   try{
@@ -742,7 +800,7 @@ function togglePhoneMode(){
   const box = $('phoneBox');
   box.classList.toggle('hide');
   const on = !box.classList.contains('hide');
-  $('phoneToggle').textContent = on ? 'Google se login karo' : 'Mobile number se login karo';
+  $('phoneToggle').textContent = on ? 'Sign in with Google' : 'Sign in with mobile number';
   $('loginMsg').textContent = '';
 }
 
@@ -756,7 +814,7 @@ function cleanPhone(raw){
 
 async function sendOtp(){
   const phone = cleanPhone($('phoneInput').value);
-  if (!phone){ $('loginMsg').textContent = 'Sahi mobile number daalo (+91 ke saath ya 10 digit)'; return; }
+  if (!phone){ $('loginMsg').textContent = 'Enter a valid mobile number (+91 or 10 digits)'; return; }
   $('loginMsg').textContent = 'OTP bheja ja raha hai...';
   try{
     const FB = await waitForFB();
@@ -770,7 +828,7 @@ async function sendOtp(){
 
 async function verifyOtp(){
   const code = String($('otpInput').value || '').replace(/[^0-9]/g, '');
-  if (code.length < 6){ $('loginMsg').textContent = '6 digit ka OTP daalo'; return; }
+  if (code.length < 6){ $('loginMsg').textContent = 'Enter the 6 digit OTP'; return; }
   $('loginMsg').textContent = 'Verify ho raha hai...';
   try{
     const FB = await waitForFB();
@@ -786,33 +844,105 @@ async function verifyOtp(){
 
 /* ---------------- registration ---------------- */
 let regEmail = "";
+let regMobileToken = null;
+let regMobileNumber = "";
+let regConfirmation = null;
+let regRecaptcha = null;
 
 function toggleRegister(){
   const box = $('regBox');
   box.classList.toggle('hide');
   const on = !box.classList.contains('hide');
-  $('regToggle').textContent = on ? 'Registration band karo' : 'Naya registration karo';
+  $('regToggle').textContent = on ? 'Close registration' : 'Registration';
   $('loginMsg').textContent = '';
 }
 
-async function startRegistration(){
-  const msg = $('regMsg');
-  const payload = {
+function toggleInstituteOther(){
+  const sel = $('rgInstitute');
+  const other = $('rgInstituteOther');
+  if (!sel || !other) return;
+  if (sel.value === 'Other') other.classList.remove('hide');
+  else other.classList.add('hide');
+}
+
+function regFormData(){
+  const sel = $('rgInstitute');
+  return {
     name: $('rgName').value.trim(),
     address: $('rgAddress').value.trim(),
     citsRegNo: $('rgCits').value.trim(),
     mobile: $('rgMobile').value.replace(/[^0-9]/g, '').slice(-10),
     email: $('rgEmail').value.trim(),
     trade: $('rgTrade').value,
-    gender: $('rgGender').value
+    gender: $('rgGender').value,
+    institute: sel.value === 'Other' ? ($('rgInstituteOther').value.trim() || 'Other') : sel.value,
+    instituteAddress: $('rgInstituteAddr').value.trim()
   };
-  if (!payload.name || !payload.address || !payload.citsRegNo || payload.mobile.length !== 10 || !payload.email || !payload.trade || !payload.gender){
-    msg.textContent = 'Saare fields bharo (mobile 10 digit, email sahi)';
+}
+
+function regSendMobileOtp(){
+  const msg = $('rgMobileMsg');
+  const d = regFormData();
+  if (!d.name || !d.citsRegNo || d.mobile.length !== 10 || !d.email || !d.trade || !d.gender || !d.institute){
+    msg.textContent = 'Fill every field first (mobile must be 10 digits).';
     return;
   }
-  if (!CONFIG.server){ msg.textContent = 'Server URL set nahi hai - Server settings kholo'; return; }
-  msg.textContent = 'OTP bheja ja raha hai...';
+  if (!window.firebase || !firebase.auth){
+    msg.textContent = 'Firebase is not ready. Reload the page.';
+    return;
+  }
+  msg.textContent = 'Sending OTP to +91 ' + d.mobile + '...';
   try{
+    if (!regRecaptcha) regRecaptcha = new firebase.auth.RecaptchaVerifier('regRecaptcha', { size: 'invisible' });
+    firebase.auth().signInWithPhoneNumber('+91' + d.mobile, regRecaptcha)
+      .then(function(conf){
+        regConfirmation = conf;
+        $('rgMobileBox').classList.remove('hide');
+        msg.textContent = 'OTP sent to +91 ' + d.mobile + '. Enter it below.';
+      })
+      .catch(function(e){
+        msg.textContent = 'Could not send OTP: ' + e.message;
+        if (regRecaptcha) { try { regRecaptcha.clear(); } catch (x) {} regRecaptcha = null; }
+      });
+  }catch(e){
+    msg.textContent = 'Could not send OTP: ' + e.message;
+  }
+}
+
+function regVerifyMobileOtp(){
+  const msg = $('rgMobileMsg');
+  const code = $('rgMobileOtp').value.replace(/[^0-9]/g, '');
+  if (code.length !== 6){ msg.textContent = 'Enter the 6 digit OTP.'; return; }
+  if (!regConfirmation){ msg.textContent = 'Send the OTP first.'; return; }
+  msg.textContent = 'Verifying mobile...';
+  regConfirmation.confirm(code).then(function(res){
+    return res.user.getIdToken().then(function(tok){
+      regMobileToken = tok;
+      regMobileNumber = res.user.phoneNumber || ('+91' + regFormData().mobile);
+      msg.textContent = 'Mobile verified: ' + regMobileNumber + '. Now verify your email below.';
+      $('rgEmailSend').disabled = false;
+      $('rgMobileBox').classList.add('hide');
+    });
+  }).catch(function(e){
+    msg.textContent = 'Mobile verification failed: ' + e.message;
+  });
+}
+
+async function startRegistration(){
+  const msg = $('regMsg');
+  const payload = regFormData();
+  if (!regMobileToken){
+    msg.textContent = 'Verify your mobile number first (Step 1).';
+    return;
+  }
+  if (!payload.name || !payload.address || !payload.citsRegNo || payload.mobile.length !== 10 || !payload.email || !payload.trade || !payload.gender || !payload.institute){
+    msg.textContent = 'Fill every field (mobile must be 10 digits, email must be valid).';
+    return;
+  }
+  if (!CONFIG.server){ msg.textContent = 'Server address is not set. Open Server settings.'; return; }
+  msg.textContent = 'Sending OTP to your email...';
+  try{
+    payload.idToken = regMobileToken;
     const r = await fetch(CONFIG.server + '/api/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -822,17 +952,17 @@ async function startRegistration(){
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
     regEmail = payload.email;
     $('regOtpBox').classList.remove('hide');
-    msg.textContent = 'OTP bhej diya ' + regEmail + ' par (spam folder bhi dekho)';
+    msg.textContent = 'OTP sent to ' + regEmail + '. Check your inbox and spam folder.';
   }catch(e){
-    msg.textContent = 'Fail: ' + e.message;
+    msg.textContent = 'Failed: ' + e.message;
   }
 }
 
 async function verifyRegistration(){
   const msg = $('regMsg');
   const otp = $('rgOtp').value.replace(/[^0-9]/g, '');
-  if (otp.length !== 6){ msg.textContent = '6 digit OTP daalo'; return; }
-  msg.textContent = 'Verify ho raha hai...';
+  if (otp.length !== 6){ msg.textContent = 'Enter the 6 digit OTP.'; return; }
+  msg.textContent = 'Verifying email...';
   try{
     const r = await fetch(CONFIG.server + '/api/register/verify-email', {
       method: 'POST',
@@ -841,17 +971,17 @@ async function verifyRegistration(){
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    msg.textContent = 'Registration ho gaya. Admin approval ka intezaar hai.';
+    msg.textContent = 'Registration complete. Waiting for admin approval.';
     $('regOtpBox').classList.add('hide');
   }catch(e){
-    msg.textContent = 'Fail: ' + e.message;
+    msg.textContent = 'Failed: ' + e.message;
   }
 }
 
 async function sendVerifyLink(){
   const msg = $('regMsg');
-  if (!regEmail){ msg.textContent = 'Pehle form submit karo'; return; }
-  msg.textContent = 'Verification link bheja ja raha hai...';
+  if (!regEmail){ msg.textContent = 'Submit the form first.'; return; }
+  msg.textContent = 'Sending the verification link...';
   try{
     const r = await fetch(CONFIG.server + '/api/register/send-link', {
       method: 'POST',
@@ -860,9 +990,9 @@ async function sendVerifyLink(){
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    msg.textContent = 'Link bhej diya - email kholo aur button dabao (30 minute tak valid)';
+    msg.textContent = 'Link sent. Open the email and press the button (valid for 30 minutes).';
   }catch(e){
-    msg.textContent = 'Fail: ' + e.message;
+    msg.textContent = 'Failed: ' + e.message;
   }
 }
 
@@ -873,7 +1003,7 @@ async function checkVerifyLink(){
   const msg = $('regMsg');
   const box = $('regBox');
   if (box) box.classList.remove('hide');
-  if (msg) msg.textContent = 'Email verify ho raha hai...';
+  if (msg) msg.textContent = 'Verifying your email...';
   try{
     const r = await fetch(CONFIG.server + '/api/register/verify-link', {
       method: 'POST',
@@ -882,10 +1012,10 @@ async function checkVerifyLink(){
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    if (msg) msg.textContent = 'Email verify ho gaya - admin approval ka intezaar hai.';
+    if (msg) msg.textContent = 'Email verified. Waiting for admin approval.';
     history.replaceState({}, '', location.pathname);
   }catch(e){
-    if (msg) msg.textContent = 'Link verify fail: ' + e.message;
+    if (msg) msg.textContent = 'Link verification failed: ' + e.message;
   }
 }
 
@@ -977,7 +1107,7 @@ window.addEventListener("beforeinstallprompt", (e) => {
 });
 
 async function installApp(){
-  if (!deferredPrompt){ alert("Browser menu se 'Install app' chuno."); return; }
+  if (!deferredPrompt){ alert("Choose 'Install app' from the browser menu."); return; }
   deferredPrompt.prompt();
   await deferredPrompt.userChoice;
   deferredPrompt = null;
@@ -1113,7 +1243,7 @@ async function loadTesseract(){
     const sc = document.createElement("script");
     sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
     sc.onload = resolve;
-    sc.onerror = () => reject(new Error("OCR library load nahi hui (internet check karo)"));
+    sc.onerror = () => reject(new Error("OCR library did not load. Check your internet."));
     document.head.appendChild(sc);
   });
   return window.Tesseract;
@@ -1139,7 +1269,7 @@ async function handleScreenshot(file){
     });
 
     if (!IMPORT_ROWS.length){
-      msg.textContent = "Screenshot me koi naam aur time nahi mila. Saaf screenshot try karo.";
+      msg.textContent = "No names or times found in the screenshot. Try a clearer screenshot.";
       return;
     }
 

@@ -35,6 +35,11 @@ jobs:
             echo "KEYSTORE_BASE64 secret nahi hai - AAB unsigned banega"
           fi
 
+      - name: Run unit tests
+        env:
+          WEB_CLIENT_ID: ${{ secrets.WEB_CLIENT_ID }}
+        run: gradle :app:testDebugUnitTest --no-daemon --console=plain
+
       - name: Build Debug APK
         env:
           WEB_CLIENT_ID: ${{ secrets.WEB_CLIENT_ID }}
