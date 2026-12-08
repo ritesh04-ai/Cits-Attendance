@@ -72,12 +72,16 @@ Zero dependency — sirf Node.js 18+:
 
 ```bash
 cd server
-APP_TOKEN=mera-token node server.js
+APP_TOKEN="$(openssl rand -hex 32)" GOOGLE_CLIENT_ID="xxxxx.apps.googleusercontent.com" node server.js
 # browser: http://localhost:8080
 ```
 
-Render / Railway / VPS par `server/` folder daal do (`node server.js`, env `APP_TOKEN`).
-Data `server/data.json` me save hota hai.
+Render / Railway / VPS par `server/` folder deploy karo (`node server.js`). Dono environment variables
+required hain: `APP_TOKEN` (kam-se-kam 32 random bytes; `openssl rand -hex 32` se generate karein)
+aur `GOOGLE_CLIENT_ID` (Google OAuth Web Client ID). `ADMIN_EMAILS` optional hai.
+Server in secrets ke bina start nahi hoga / Google login reject karega.
+Data `server/data.json` me save hota hai; persistent disk/volume attach karein, warna host redeploy
+ya restart ke baad file-based data lost ho sakta hai. Registrations bhi isi file me persist hoti hain.
 
 Dashboard me: aaj ki hazri, monthly summary (working days + holidays ke saath),
 aur CNDGT holidays add/remove.

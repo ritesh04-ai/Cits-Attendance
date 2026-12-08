@@ -19,7 +19,7 @@ const fs = require("fs");
 const path = require("path");
 
 const PORT = process.env.PORT || 8080;
-const TOKEN = process.env.APP_TOKEN || "cits-admin";
+const TOKEN = process.env.APP_TOKEN || "";
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 
 function loadData() {
@@ -30,16 +30,17 @@ function loadData() {
       attendance: d.attendance || [],
       holidays: d.holidays || [],
       users: d.users || [],
+      registrations: Array.isArray(d.registrations) ? d.registrations : [],
     };
   } catch (e) {
-    return { trainees: [], attendance: [], holidays: [], users: [] };
+    return { trainees: [], attendance: [], holidays: [], users: [], registrations: [] };
   }
 }
 
 
 // 2026 closed holidays (RDSDE / NSTI Mumbai circular) - pehli baar chalne par seed hote hain
 const DEFAULT_HOLIDAYS = [
-  { date: "2026-01-28", name: "Republic Day" },
+  { date: "2026-01-26", name: "Republic Day" },
   { date: "2026-03-03", name: "Holi (Dhulivandan)" },
   { date: "2026-03-19", name: "Gudi Padava" },
   { date: "2026-03-21", name: "Id-ul-Fitr (Ramzan Id)" },
@@ -92,23 +93,36 @@ function authorized(req) {
   }
 }
 
-const MAX_BODY = 1024 * 1024; // 1 MB
+const MAX_BODY = 1024 * 1024; // 1 MiB
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let raw = "";
-    req.on("data", (c) => {
-      raw += c;
-      if (raw.length > 8 * 1024 * 1024) reject(new Error("body too large"));
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    req.on("data", (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > MAX_BODY) {
+        settled = true;
+        reject(new Error("body too large (maximum 1 MiB)"));
+        req.resume();
+        return;
+      }
+      chunks.push(chunk);
     });
     req.on("end", () => {
+      if (settled) return;
       try {
+        const raw = Buffer.concat(chunks).toString("utf8");
         resolve(raw ? JSON.parse(raw) : {});
       } catch (e) {
         reject(e);
       }
     });
-    req.on("error", reject);
+    req.on("error", (e) => {
+      if (!settled) reject(e);
+    });
   });
 }
 
@@ -163,6 +177,9 @@ const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "riteshsayam2004@gmail.com")
 
 /** Google ID token ko Google ke tokeninfo endpoint se verify karta hai. */
 async function verifyGoogleToken(idToken) {
+  const expected = process.env.GOOGLE_CLIENT_ID;
+  if (!expected) throw new Error("Server configuration error: GOOGLE_CLIENT_ID is required");
+  if (!idToken) throw new Error("Google ID token is missing");
   const url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken);
   let r;
   try {
@@ -173,8 +190,10 @@ async function verifyGoogleToken(idToken) {
   if (!r.ok) throw new Error("Google token verify nahi hua (expired ya galat)");
   const info = await r.json();
   if (String(info.email_verified) !== "true") throw new Error("Email verified nahi hai");
-  const expected = process.env.GOOGLE_CLIENT_ID;
-  if (expected && info.aud !== expected) throw new Error("Client ID match nahi kiya");
+  if (info.aud !== expected) throw new Error("Client ID match nahi kiya");
+  if (!info.exp || Number(info.exp) <= Math.floor(Date.now() / 1000)) {
+    throw new Error("Google token expire ho chuka hai");
+  }
   if (!info.email) throw new Error("Token me email nahi mila");
   return { email: String(info.email).toLowerCase(), name: info.name || info.email };
 }
@@ -851,7 +870,12 @@ const server = http.createServer(async (req, res) => {
   return json(res, 404, { error: "not found" });
 });
 
+if (!TOKEN) {
+  console.error("Startup blocked: APP_TOKEN environment variable is required. Set a long, random secret before starting the server.");
+  process.exit(1);
+}
+
 server.listen(PORT, () => {
   console.log(`CITS Attendance server chal raha hai: http://localhost:${PORT}`);
-  console.log(`Token: ${TOKEN}`);
+  console.log("Authentication token configured.");
 });
