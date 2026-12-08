@@ -231,7 +231,7 @@ function smtpReady() {
 }
 
 function mailTransport() {
-  if (!nodemailer) throw new Error("nodemailer install nahi hai - npm install chalao");
+  if (!nodemailer) throw new Error("nodemailer is not installed. Run npm install.");
   const host = process.env.SMTP_HOST || "smtp-relay.brevo.com";
   const port = Number(process.env.SMTP_PORT || 587);
   return nodemailer.createTransport({
@@ -247,7 +247,7 @@ function mailFrom() {
 }
 
 async function sendEmailOtp(email, otp) {
-  if (!smtpReady()) throw new Error("Server par email configure nahi hai (SMTP_USER / SMTP_PASS)");
+  if (!smtpReady()) throw new Error("Email is not configured on the server (SMTP_USER / SMTP_PASS)");
   const t = mailTransport();
   await t.sendMail({
     from: mailFrom(),
@@ -258,7 +258,7 @@ async function sendEmailOtp(email, otp) {
 }
 
 async function sendVerifyLink(email, link) {
-  if (!smtpReady()) throw new Error("Server par email configure nahi hai (SMTP_USER / SMTP_PASS)");
+  if (!smtpReady()) throw new Error("Email is not configured on the server (SMTP_USER / SMTP_PASS)");
   const t = mailTransport();
   await t.sendMail({
     from: mailFrom(),
@@ -269,6 +269,29 @@ async function sendVerifyLink(email, link) {
           "<p><a href=\"" + link + "\" style=\"background:#0F4C81;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none\">Email verify karo</a></p>" +
           "<p>Ye link 30 minute tak valid hai.</p>",
   });
+}
+
+
+async function verifyMobileToken(idToken, mobile) {
+  const key = process.env.FIREBASE_API_KEY || "";
+  if (!key) throw new Error("Server is missing FIREBASE_API_KEY (Firebase web API key)");
+  if (!idToken) throw new Error("Verify your mobile number first");
+  const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + key, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ idToken: idToken }),
+  });
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const m = (d && d.error && d.error.message) || ("HTTP " + r.status);
+    throw new Error("Mobile verification failed: " + m);
+  }
+  const u = (d.users || [])[0];
+  if (!u || !u.phoneNumber) throw new Error("Mobile verification failed: no phone number in token");
+  const verified = String(u.phoneNumber).replace(/[^0-9]/g, "").slice(-10);
+  if (verified !== mobile) throw new Error("This mobile number was not verified. Verify it again.");
+  return verified;
 }
 
 function validCitsNo(v) {
@@ -493,13 +516,13 @@ const server = http.createServer(async (req, res) => {
                     (phone.length === 10 ? regs.find((r) => (r.mobile || "").slice(-10) === phone) : null);
 
         if (!reg) {
-          return json(res, 403, { error: "Pehle registration karo - website par 'Naya registration karo' par jao." });
+          return json(res, 403, { error: "Please register first on the website." });
         }
         if (reg.status !== "approved") {
           return json(res, 403, {
             error: reg.status === "rejected"
-              ? "Aapka registration reject ho gaya hai. Admin se baat karo."
-              : "Registration abhi admin approval ka intezaar kar raha hai.",
+              ? "Your registration was rejected. Please contact the admin."
+              : "Your registration is waiting for admin approval.",
           });
         }
       }
@@ -551,7 +574,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && p === "/api/register") {
-    if (rateLimited(req)) return json(res, 429, { error: "Bahut zyada koshish - 1 ghante baad try karo" });
+    if (rateLimited(req)) return json(res, 429, { error: "Too many attempts. Try again after an hour." });
     try {
       const b = await readBody(req);
       const name = String(b.name || "").trim();
@@ -564,17 +587,24 @@ const server = http.createServer(async (req, res) => {
       const institute = String(b.institute || "").trim();
       const instituteAddress = String(b.instituteAddress || "").trim();
 
-      if (name.length < 3) return json(res, 400, { error: "Poora naam daalo" });
-      if (address.length < 5) return json(res, 400, { error: "Address daalo" });
-      if (!validCitsNo(citsNo)) return json(res, 400, { error: "CITS registration number sahi nahi hai" });
-      if (mobile.length !== 10) return json(res, 400, { error: "10 digit ka mobile number daalo" });
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(res, 400, { error: "Email sahi nahi hai" });
-      if (!trade) return json(res, 400, { error: "Trade chuno" });
-      if (!gender) return json(res, 400, { error: "Gender chuno" });
+      if (name.length < 3) return json(res, 400, { error: "Enter the full name" });
+      if (address.length < 5) return json(res, 400, { error: "Enter the address" });
+      if (!validCitsNo(citsNo)) return json(res, 400, { error: "CITS registration number is not valid" });
+      if (mobile.length !== 10) return json(res, 400, { error: "Enter a 10 digit mobile number" });
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(res, 400, { error: "Email is not valid" });
+      if (!trade) return json(res, 400, { error: "Select a trade" });
+      if (!gender) return json(res, 400, { error: "Select gender" });
+
+      const idToken = String(b.idToken || "");
+      try {
+        await verifyMobileToken(idToken, mobile);
+      } catch (e) {
+        return json(res, 400, { error: e.message });
+      }
 
       const regs = data.registrations || (data.registrations = []);
-      if (regs.some((r) => r.email === email)) return json(res, 409, { error: "Is email se registration pehle ho chuka hai" });
-      if (regs.some((r) => r.mobile === mobile)) return json(res, 409, { error: "Is mobile number se registration pehle ho chuka hai" });
+      if (regs.some((r) => r.email === email)) return json(res, 409, { error: "This email is already registered" });
+      if (regs.some((r) => r.mobile === mobile)) return json(res, 409, { error: "This mobile number is already registered" });
 
       const otp = String(Math.floor(100000 + Math.random() * 900000));
       const payload = { name, address, citsRegNo: citsNo, mobile, email, trade, gender, institute, instituteAddress };
@@ -591,7 +621,7 @@ const server = http.createServer(async (req, res) => {
         pendingOtps.delete(email);
         return json(res, 400, { error: mailErr.message });
       }
-      return json(res, 200, { ok: true, message: "OTP bhej diya " + email + " par" });
+      return json(res, 200, { ok: true, message: "OTP sent to " + email });
     } catch (e) {
       return json(res, 400, { error: e.message });
     }
@@ -602,7 +632,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       const email = String(b.email || "").trim().toLowerCase();
       const payload = pendingRegs.get(email);
-      if (!payload) return json(res, 400, { error: "Pehle registration form submit karo" });
+      if (!payload) return json(res, 400, { error: "Submit the registration form first" });
 
       const token = require("crypto").randomBytes(24).toString("hex");
       pendingLinks.set(token, { email: email, exp: Date.now() + 30 * 60 * 1000 });
@@ -621,11 +651,11 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       const token = String(b.token || "").trim();
       const entry = pendingLinks.get(token);
-      if (!entry) return json(res, 400, { error: "Link galat ya use ho chuka hai" });
-      if (Date.now() > entry.exp) { pendingLinks.delete(token); return json(res, 400, { error: "Link expire ho gaya" }); }
+      if (!entry) return json(res, 400, { error: "This link is invalid or already used" });
+      if (Date.now() > entry.exp) { pendingLinks.delete(token); return json(res, 400, { error: "This link has expired" }); }
 
       const payload = pendingRegs.get(entry.email);
-      if (!payload) return json(res, 400, { error: "Registration data nahi mila - form dobara bharo" });
+      if (!payload) return json(res, 400, { error: "Registration data not found. Fill the form again." });
 
       const regs = data.registrations || (data.registrations = []);
       const rec = Object.assign({}, payload, {
@@ -639,7 +669,7 @@ const server = http.createServer(async (req, res) => {
       pendingLinks.delete(token);
       pendingRegs.delete(entry.email);
       saveData();
-      return json(res, 200, { ok: true, status: "pending", message: "Email verify ho gaya - admin approval ka intezaar hai" });
+      return json(res, 200, { ok: true, status: "pending", message: "Email verified. Waiting for admin approval." });
     } catch (e) {
       return json(res, 400, { error: e.message });
     }
@@ -651,9 +681,9 @@ const server = http.createServer(async (req, res) => {
       const email = String(b.email || "").trim().toLowerCase();
       const otp = String(b.otp || "").trim();
       const entry = pendingOtps.get(email);
-      if (!entry) return json(res, 400, { error: "Pehle OTP bhejo" });
-      if (Date.now() > entry.exp) { pendingOtps.delete(email); return json(res, 400, { error: "OTP expire ho gaya, dobara bhejo" }); }
-      if (entry.otp !== otp) return json(res, 400, { error: "OTP galat hai" });
+      if (!entry) return json(res, 400, { error: "Send the OTP first" });
+      if (Date.now() > entry.exp) { pendingOtps.delete(email); return json(res, 400, { error: "OTP expired. Send it again." }); }
+      if (entry.otp !== otp) return json(res, 400, { error: "Incorrect OTP" });
 
       const regs = data.registrations || (data.registrations = []);
       const rec = Object.assign({}, entry.payload, {
@@ -665,7 +695,7 @@ const server = http.createServer(async (req, res) => {
       if (i >= 0) regs[i] = rec; else regs.push(rec);
       pendingOtps.delete(email);
       saveData();
-      return json(res, 200, { ok: true, status: "pending", message: "Registration ho gaya - admin approval ka intezaar hai" });
+      return json(res, 200, { ok: true, status: "pending", message: "Registration complete. Waiting for admin approval." });
     } catch (e) {
       return json(res, 400, { error: e.message });
     }
@@ -718,9 +748,9 @@ const server = http.createServer(async (req, res) => {
       const email = String(b.email || "").trim().toLowerCase();
       const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
       const name = String(b.name || "").trim();
-      if (!name) return json(res, 400, { error: "Naam daalo" });
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(res, 400, { error: "Email sahi nahi hai" });
-      if (mobile.length !== 10) return json(res, 400, { error: "10 digit mobile daalo" });
+      if (!name) return json(res, 400, { error: "Enter the name" });
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(res, 400, { error: "Email is not valid" });
+      if (mobile.length !== 10) return json(res, 400, { error: "Enter a 10 digit mobile number" });
 
       const regs = data.registrations || (data.registrations = []);
       const rec = {
@@ -758,7 +788,7 @@ const server = http.createServer(async (req, res) => {
       const action = b.action === "reject" ? "rejected" : "approved";
       const regs = data.registrations || [];
       const rec = regs.find((r) => r.email === email);
-      if (!rec) return json(res, 404, { error: "Registration nahi mila" });
+      if (!rec) return json(res, 404, { error: "Registration not found" });
       rec.status = action;
       rec.reviewedAt = new Date().toISOString();
       saveData();
