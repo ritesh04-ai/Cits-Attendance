@@ -36,7 +36,35 @@ function loadData() {
   }
 }
 
+
+// 2026 closed holidays (RDSDE / NSTI Mumbai circular) - pehli baar chalne par seed hote hain
+const DEFAULT_HOLIDAYS = [
+  { date: "2026-01-28", name: "Republic Day" },
+  { date: "2026-03-03", name: "Holi (Dhulivandan)" },
+  { date: "2026-03-19", name: "Gudi Padava" },
+  { date: "2026-03-21", name: "Id-ul-Fitr (Ramzan Id)" },
+  { date: "2026-03-31", name: "Mahavir Jayanti" },
+  { date: "2026-04-03", name: "Good Friday" },
+  { date: "2026-05-01", name: "Buddha Purnima" },
+  { date: "2026-05-27", name: "Id-ul-Zuha (Bakri Id)" },
+  { date: "2026-06-26", name: "Muharram" },
+  { date: "2026-08-15", name: "Independence Day" },
+  { date: "2026-08-26", name: "Id-e-Milad" },
+  { date: "2026-09-14", name: "Ganesh Chaturthi" },
+  { date: "2026-10-02", name: "Mahatma Gandhi Jayanti" },
+  { date: "2026-10-20", name: "Dussehra (Vijayadashami)" },
+  { date: "2026-11-08", name: "Diwali (Deepavali)" },
+  { date: "2026-11-24", name: "Guru Nanak Jayanti" },
+  { date: "2026-12-25", name: "Christmas Day" }
+];
+
 let data = loadData();
+
+// Holidays empty hon to 2026 ki list seed karo
+if (!data.holidays || data.holidays.length === 0) {
+  data.holidays = DEFAULT_HOLIDAYS.slice();
+  saveData();
+}
 
 function saveData() {
   fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
