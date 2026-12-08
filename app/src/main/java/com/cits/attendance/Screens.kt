@@ -319,8 +319,8 @@ fun TraineesScreen(vm: AppViewModel) {
         TraineeDialog(
             title = "Naya trainee",
             initial = null,
-            onSave = { name, roll, batch, email, leave ->
-                vm.addTrainee(name, roll, batch, email, leave)
+            onSave = { name, roll, batch, email, mobile, leave ->
+                vm.addTrainee(name, roll, batch, email, mobile, leave)
                 showAdd = false
             },
             onDelete = null,
@@ -332,9 +332,9 @@ fun TraineesScreen(vm: AppViewModel) {
         TraineeDialog(
             title = "Trainee edit",
             initial = t,
-            onSave = { name, roll, batch, email, leave ->
+            onSave = { name, roll, batch, email, mobile, leave ->
                 vm.updateTrainee(
-                    t.copy(name = name, roll = roll, batch = batch, email = email, totalLeaveDays = leave)
+                    t.copy(name = name, roll = roll, batch = batch, email = email, mobile = mobile, totalLeaveDays = leave)
                 )
                 editing = null
             },
@@ -351,7 +351,7 @@ fun TraineesScreen(vm: AppViewModel) {
 private fun TraineeDialog(
     title: String,
     initial: Trainee?,
-    onSave: (String, String, String, String, Double) -> Unit,
+    onSave: (String, String, String, String, String, Double) -> Unit,
     onDelete: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
@@ -359,6 +359,7 @@ private fun TraineeDialog(
     var roll by remember { mutableStateOf(initial?.roll ?: "") }
     var batch by remember { mutableStateOf(initial?.batch ?: "") }
     var email by remember { mutableStateOf(initial?.email ?: "") }
+    var mobile by remember { mutableStateOf(initial?.mobile ?: "") }
     var leave by remember { mutableStateOf((initial?.totalLeaveDays ?: 12.0).toString()) }
 
     AlertDialog(
@@ -368,6 +369,7 @@ private fun TraineeDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Naam") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(roll, { roll = it }, label = { Text("Roll no") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(mobile, { mobile = it }, label = { Text("Mobile (10 digit)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(batch, { batch = it }, label = { Text("Batch / Trade") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     email, { email = it },
@@ -385,7 +387,7 @@ private fun TraineeDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(name, roll, batch, email, leave.toDoubleOrNull() ?: 12.0) }) { Text("Save") }
+            Button(onClick = { onSave(name, roll, batch, email, mobile, leave.toDoubleOrNull() ?: 12.0) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } }
     )

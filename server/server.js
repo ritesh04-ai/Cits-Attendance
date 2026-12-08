@@ -53,8 +53,18 @@ function json(res, code, obj) {
 }
 
 function authorized(req) {
-  return (req.headers["x-auth-token"] || "") === TOKEN;
+  const given = String(req.headers["x-auth-token"] || "");
+  try {
+    const a = Buffer.from(given);
+    const b = Buffer.from(TOKEN);
+    if (a.length !== b.length) return false;
+    return require("crypto").timingSafeEqual(a, b);
+  } catch (e) {
+    return false;
+  }
 }
+
+const MAX_BODY = 1024 * 1024; // 1 MB
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -83,7 +93,8 @@ function upsert(list, item, key) {
 // ------------------------------------------------------- dates & holidays
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  // India timezone (IST) ke hisaab se date - UTC se 5:30 aage
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
 
 function dayOfWeek(dateStr) {
@@ -173,23 +184,62 @@ let nodemailer = null;
 try { nodemailer = require("nodemailer"); } catch (e) { /* optional */ }
 
 const pendingOtps = new Map(); // email -> { otp, exp, payload }
+const pendingLinks = new Map(); // token -> { email, exp }
+const pendingRegs = new Map(); // email -> payload
+const registerHits = new Map(); // ip -> { count, reset }
+
+function rateLimited(req) {
+  const ip = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "x").split(",")[0].trim();
+  const now = Date.now();
+  const rec = registerHits.get(ip) || { count: 0, reset: now + 60 * 60 * 1000 };
+  if (now > rec.reset) { rec.count = 0; rec.reset = now + 60 * 60 * 1000; }
+  rec.count++;
+  registerHits.set(ip, rec);
+  return rec.count > 10; // 1 ghante me 10 registration try
+}
 
 function smtpReady() {
   return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
-async function sendEmailOtp(email, otp) {
-  if (!smtpReady()) throw new Error("Server par email configure nahi hai (SMTP_USER / SMTP_PASS)");
+function mailTransport() {
   if (!nodemailer) throw new Error("nodemailer install nahi hai - npm install chalao");
-  const t = nodemailer.createTransport({
-    service: "gmail",
+  const host = process.env.SMTP_HOST || "smtp-relay.brevo.com";
+  const port = Number(process.env.SMTP_PORT || 587);
+  return nodemailer.createTransport({
+    host: host,
+    port: port,
+    secure: port === 465,
     auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
   });
+}
+
+function mailFrom() {
+  return '"CITS Attendance" <' + (process.env.SMTP_FROM || process.env.SMTP_USER || "no-reply@cits.local") + ">";
+}
+
+async function sendEmailOtp(email, otp) {
+  if (!smtpReady()) throw new Error("Server par email configure nahi hai (SMTP_USER / SMTP_PASS)");
+  const t = mailTransport();
   await t.sendMail({
-    from: '"CITS Attendance" <' + process.env.SMTP_USER + '>',
+    from: mailFrom(),
     to: email,
     subject: "CITS Attendance - email verification OTP",
     text: "Aapka verification OTP: " + otp + "\n\nYe 10 minute tak valid hai.\nAgar aapne request nahi ki, is mail ko ignore karo.",
+  });
+}
+
+async function sendVerifyLink(email, link) {
+  if (!smtpReady()) throw new Error("Server par email configure nahi hai (SMTP_USER / SMTP_PASS)");
+  const t = mailTransport();
+  await t.sendMail({
+    from: mailFrom(),
+    to: email,
+    subject: "CITS Attendance - email verification link",
+    text: "Registration verify karne ke liye is link par click karo:\n\n" + link + "\n\nYe link 30 minute tak valid hai.",
+    html: "<p>Registration verify karne ke liye neeche wale button par click karo:</p>" +
+          "<p><a href=\"" + link + "\" style=\"background:#0F4C81;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none\">Email verify karo</a></p>" +
+          "<p>Ye link 30 minute tak valid hai.</p>",
   });
 }
 
@@ -281,6 +331,12 @@ function dashboardHtml() {
     <tbody id="rows"><tr><td colspan="7" class="muted">Data nahi</td></tr></tbody></table>
   </div>
 
+  <div class="card"><h3>Registrations (approval)</h3>
+    <p class="muted" style="margin-top:-4px">Trainee ka CITS number verify karke Approve ya Reject dabao.</p>
+    <table><thead><tr><th>Naam</th><th>CITS no.</th><th>Mobile</th><th>Email</th><th>Trade</th><th>Status</th><th></th></tr></thead>
+    <tbody id="regs"><tr><td colspan="7" class="muted">Data nahi</td></tr></tbody></table>
+  </div>
+
   <div class="card"><h3>CNDGT holidays</h3>
     <div class="row" style="margin-bottom:10px">
       <input id="hdate" placeholder="YYYY-MM-DD" style="width:150px">
@@ -318,10 +374,39 @@ async function load(){
       : '<tr><td colspan="7" class="muted">Koi trainee nahi</td></tr>';
 
     await loadHolidays();
+    await loadRegs();
     msg.textContent = 'Loaded: '+s.rows.length+' trainees | '+month+' me '+s.rows[0]?.holidays||0;
     msg.textContent = 'Loaded: '+s.rows.length+' trainees, '+t.rows.length+' records aaj';
   }catch(e){ msg.textContent = 'Error: '+e.message+' (token check karo)'; }
 }
+async function loadRegs(){
+  try{
+    const d = await api('/api/registrations');
+    const rows = d.registrations || [];
+    document.getElementById('regs').innerHTML = rows.length ? rows.map(r => {
+      const st = (r.status || 'pending');
+      const cls = st === 'approved' ? 'p' : (st === 'rejected' ? 'a' : 'l');
+      const btns = st === 'pending'
+        ? '<button onclick="approveReg(\'' + r.email + '\',\'approve\')">Approve</button> ' +
+          '<button class="ghost" onclick="approveReg(\'' + r.email + '\',\'reject\')">Reject</button>'
+        : '';
+      return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.citsRegNo || '') + '</td>' +
+        '<td>' + esc(r.mobile || '') + '</td><td>' + esc(r.email) + '</td>' +
+        '<td>' + esc(r.trade || '') + '</td>' +
+        '<td class="' + cls + '">' + esc(st) + '</td><td>' + btns + '</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="muted">Koi registration nahi</td></tr>';
+  }catch(e){
+    document.getElementById('regs').innerHTML = '<tr><td colspan="7" class="muted">Load fail: ' + esc(e.message) + '</td></tr>';
+  }
+}
+
+async function approveReg(email, action){
+  try{
+    await api('/api/registrations/approve', {method:'POST', body: JSON.stringify({email: email, action: action})});
+    await loadRegs();
+  }catch(e){ alert('Fail: ' + e.message); }
+}
+
 async function loadHolidays(){
   const h = await api('/api/holidays');
   document.getElementById('holidays').innerHTML = h.holidays.length ? h.holidays.map(x=>
@@ -370,6 +455,26 @@ const server = http.createServer(async (req, res) => {
       const month = url.searchParams.get("month") || todayIso().slice(0, 7);
       const isAdmin = ADMIN_EMAILS.includes(guser.email);
 
+      // STRICT: sirf registered + approved trainees login kar sakte hain
+      if (!isAdmin) {
+        const ident = String(guser.email || "").toLowerCase();
+        const phone = ident.replace(/[^0-9]/g, "").slice(-10);
+        const regs = data.registrations || [];
+        const reg = regs.find((r) => (r.email || "").toLowerCase() === ident) ||
+                    (phone.length === 10 ? regs.find((r) => (r.mobile || "").slice(-10) === phone) : null);
+
+        if (!reg) {
+          return json(res, 403, { error: "Pehle registration karo - website par 'Naya registration karo' par jao." });
+        }
+        if (reg.status !== "approved") {
+          return json(res, 403, {
+            error: reg.status === "rejected"
+              ? "Aapka registration reject ho gaya hai. Admin se baat karo."
+              : "Registration abhi admin approval ka intezaar kar raha hai.",
+          });
+        }
+      }
+
       if (isAdmin) {
         return json(res, 200, {
           role: "admin",
@@ -417,6 +522,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && p === "/api/register") {
+    if (rateLimited(req)) return json(res, 429, { error: "Bahut zyada koshish - 1 ghante baad try karo" });
     try {
       const b = await readBody(req);
       const name = String(b.name || "").trim();
@@ -440,10 +546,12 @@ const server = http.createServer(async (req, res) => {
       if (regs.some((r) => r.mobile === mobile)) return json(res, 409, { error: "Is mobile number se registration pehle ho chuka hai" });
 
       const otp = String(Math.floor(100000 + Math.random() * 900000));
+      const payload = { name, address, citsRegNo: citsNo, mobile, email, trade, gender };
+      pendingRegs.set(email, payload);
       pendingOtps.set(email, {
         otp: otp,
         exp: Date.now() + 10 * 60 * 1000,
-        payload: { name, address, citsRegNo: citsNo, mobile, email, trade, gender },
+        payload: payload,
       });
 
       try {
@@ -453,6 +561,54 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: mailErr.message });
       }
       return json(res, 200, { ok: true, message: "OTP bhej diya " + email + " par" });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && p === "/api/register/send-link") {
+    try {
+      const b = await readBody(req);
+      const email = String(b.email || "").trim().toLowerCase();
+      const payload = pendingRegs.get(email);
+      if (!payload) return json(res, 400, { error: "Pehle registration form submit karo" });
+
+      const token = require("crypto").randomBytes(24).toString("hex");
+      pendingLinks.set(token, { email: email, exp: Date.now() + 30 * 60 * 1000 });
+
+      const site = (process.env.SITE_URL || "https://ritesh04-ai.github.io/Cits-Attendance").replace(/\/$/, "");
+      const link = site + "/?verify=" + token;
+      await sendVerifyLink(email, link);
+      return json(res, 200, { ok: true, message: "Verification link bhej diya " + email + " par" });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && p === "/api/register/verify-link") {
+    try {
+      const b = await readBody(req);
+      const token = String(b.token || "").trim();
+      const entry = pendingLinks.get(token);
+      if (!entry) return json(res, 400, { error: "Link galat ya use ho chuka hai" });
+      if (Date.now() > entry.exp) { pendingLinks.delete(token); return json(res, 400, { error: "Link expire ho gaya" }); }
+
+      const payload = pendingRegs.get(entry.email);
+      if (!payload) return json(res, 400, { error: "Registration data nahi mila - form dobara bharo" });
+
+      const regs = data.registrations || (data.registrations = []);
+      const rec = Object.assign({}, payload, {
+        status: "pending",
+        createdAt: new Date().toISOString(),
+        emailVerified: true,
+        via: "link",
+      });
+      const i = regs.findIndex((r) => r.email === entry.email);
+      if (i >= 0) regs[i] = rec; else regs.push(rec);
+      pendingLinks.delete(token);
+      pendingRegs.delete(entry.email);
+      saveData();
+      return json(res, 200, { ok: true, status: "pending", message: "Email verify ho gaya - admin approval ka intezaar hai" });
     } catch (e) {
       return json(res, 400, { error: e.message });
     }
@@ -525,6 +681,39 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (req.method === "POST" && p === "/api/registrations/create") {
+    try {
+      const b = await readBody(req);
+      const email = String(b.email || "").trim().toLowerCase();
+      const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+      const name = String(b.name || "").trim();
+      if (!name) return json(res, 400, { error: "Naam daalo" });
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(res, 400, { error: "Email sahi nahi hai" });
+      if (mobile.length !== 10) return json(res, 400, { error: "10 digit mobile daalo" });
+
+      const regs = data.registrations || (data.registrations = []);
+      const rec = {
+        name: name,
+        address: String(b.address || "").trim(),
+        citsRegNo: String(b.citsRegNo || "").trim(),
+        mobile: mobile,
+        email: email,
+        trade: String(b.trade || "").trim(),
+        gender: String(b.gender || "").trim(),
+        status: "approved",
+        emailVerified: true,
+        via: "admin",
+        createdAt: new Date().toISOString(),
+      };
+      const i = regs.findIndex((r) => r.email === email);
+      if (i >= 0) regs[i] = Object.assign({}, regs[i], rec); else regs.push(rec);
+      saveData();
+      return json(res, 200, { ok: true, registration: rec });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
   if (req.method === "GET" && p === "/api/registrations") {
     return json(res, 200, { registrations: data.registrations || [] });
   }
@@ -558,12 +747,38 @@ const server = http.createServer(async (req, res) => {
       if (body.user && body.user.email) {
         upsert(data.users, Object.assign({ lastSeen: new Date().toISOString() }, body.user), "email");
       }
+
+      // App se aaye trainees ke liye approved registration auto-create
+      const regs = data.registrations || (data.registrations = []);
+      let made = 0;
+      for (const t of data.trainees) {
+        const email = (t.email || "").toLowerCase().trim();
+        const mobile = (t.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+        if (!email || mobile.length !== 10) continue;
+        if (regs.some((r) => r.email === email)) continue;
+        regs.push({
+          name: t.name,
+          address: "",
+          citsRegNo: t.roll || "",
+          mobile: mobile,
+          email: email,
+          trade: t.batch || "",
+          gender: "",
+          status: "approved",
+          emailVerified: true,
+          via: "app-sync",
+          createdAt: new Date().toISOString(),
+        });
+        made++;
+      }
+
       saveData();
       return json(res, 200, {
         ok: true,
         trainees: data.trainees.length,
         attendance: data.attendance.length,
         holidays: data.holidays.length,
+        registrationsCreated: made,
       });
     } catch (e) {
       return json(res, 400, { error: e.message });

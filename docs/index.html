@@ -315,6 +315,9 @@
           <div id="regOtpBox" class="hide" style="margin-top:12px">
             <input id="rgOtp" type="tel" inputmode="numeric" placeholder="Email par aaya 6 digit OTP" class="rg">
             <button class="btn btn-primary btn-sm" style="width:100%;margin-top:8px;background:#1E7F4F" onclick="verifyRegistration()">Verify karke registration poora karo</button>
+            <div class="hint" style="text-align:center;margin-top:8px">
+              OTP nahi aaya? <button class="linkbtn" onclick="sendVerifyLink()">Email verification link bhejo</button>
+            </div>
           </div>
           <div class="hint" id="regMsg"></div>
         </div>
@@ -845,6 +848,47 @@ async function verifyRegistration(){
   }
 }
 
+async function sendVerifyLink(){
+  const msg = $('regMsg');
+  if (!regEmail){ msg.textContent = 'Pehle form submit karo'; return; }
+  msg.textContent = 'Verification link bheja ja raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register/send-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: regEmail })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    msg.textContent = 'Link bhej diya - email kholo aur button dabao (30 minute tak valid)';
+  }catch(e){
+    msg.textContent = 'Fail: ' + e.message;
+  }
+}
+
+async function checkVerifyLink(){
+  const params = new URLSearchParams(location.search);
+  const token = params.get('verify');
+  if (!token) return;
+  const msg = $('regMsg');
+  const box = $('regBox');
+  if (box) box.classList.remove('hide');
+  if (msg) msg.textContent = 'Email verify ho raha hai...';
+  try{
+    const r = await fetch(CONFIG.server + '/api/register/verify-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: token })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    if (msg) msg.textContent = 'Email verify ho gaya - admin approval ka intezaar hai.';
+    history.replaceState({}, '', location.pathname);
+  }catch(e){
+    if (msg) msg.textContent = 'Link verify fail: ' + e.message;
+  }
+}
+
 /* ---------------- dashboard ---------------- */
 async function loadDashboard(){
   if (!CONFIG.server){ $('loginMsg').textContent = 'Add the server URL first.'; toggleSettings(); return; }
@@ -1155,6 +1199,7 @@ async function saveImported(){
 })();
 
 loadHolidays();
+checkVerifyLink();
 if (document.readyState === "complete") initFirebase();
 else window.addEventListener("load", initFirebase);
 </script>

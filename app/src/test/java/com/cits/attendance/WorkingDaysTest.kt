@@ -14,8 +14,8 @@ class WorkingDaysTest {
     fun fiveDayWeekSkipsSaturdayAndSunday() {
         // Tue..Sat => 4 working days (Saturday off)
         assertEquals(4, Dates.countWorkingDays("2026-12-01", "2026-12-05", noHolidays))
-        // poora hafta Tue..Sun => 5 working days
-        assertEquals(5, Dates.countWorkingDays("2026-12-01", "2026-12-06", noHolidays))
+        // Tue..Sun => 4 working days (Saturday aur Sunday dono off)
+        assertEquals(4, Dates.countWorkingDays("2026-12-01", "2026-12-06", noHolidays))
     }
 
     @Test

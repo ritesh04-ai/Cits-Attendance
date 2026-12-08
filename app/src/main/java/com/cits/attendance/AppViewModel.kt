@@ -109,7 +109,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // --------------------------------------------------------------- trainees
 
-    fun addTrainee(name: String, roll: String, batch: String, email: String, leaveDays: Double) {
+    fun addTrainee(name: String, roll: String, batch: String, email: String, mobile: String, leaveDays: Double) {
         val clean = name.trim()
         if (clean.isBlank()) return
         trainees.add(
@@ -119,6 +119,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 roll = roll.trim(),
                 batch = batch.trim(),
                 email = email.trim(),
+                mobile = mobile.trim(),
                 totalLeaveDays = leaveDays,
             )
         )

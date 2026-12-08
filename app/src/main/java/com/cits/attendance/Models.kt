@@ -5,6 +5,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 enum class DayStatus { PRESENT, ABSENT, LEAVE, HALF_DAY }
 
@@ -14,6 +15,7 @@ data class Trainee(
     val roll: String = "",
     val batch: String = "",
     val email: String = "",
+    val mobile: String = "",
     val totalLeaveDays: Double = 12.0,
     val active: Boolean = true,
 ) {
@@ -23,6 +25,7 @@ data class Trainee(
         put("roll", roll)
         put("batch", batch)
         put("email", email)
+        put("mobile", mobile)
         put("totalLeaveDays", totalLeaveDays)
         put("active", active)
     }
@@ -109,6 +112,7 @@ data class AppUser(
     companion object {
         fun fromJson(o: JSONObject): AppUser = AppUser(
             email = o.optString("email"),
+            mobile = o.optString("mobile", ""),
             name = o.optString("name"),
             photoUrl = o.optString("photoUrl", ""),
             isAdmin = o.optBoolean("isAdmin", false),
@@ -180,8 +184,9 @@ data class TodaySummary(
 )
 
 object Dates {
-    private val iso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    private val display = SimpleDateFormat("dd MMM yyyy", Locale.US)
+    private val ist: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+    private val iso = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = ist }
+    private val display = SimpleDateFormat("dd MMM yyyy", Locale.US).apply { timeZone = ist }
 
     fun todayIso(): String = iso.format(Date())
 
