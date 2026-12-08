@@ -37,6 +37,7 @@ data class Trainee(
             roll = o.optString("roll", ""),
             batch = o.optString("batch", ""),
             email = o.optString("email", ""),
+            mobile = o.optString("mobile", ""),
             totalLeaveDays = o.optDouble("totalLeaveDays", 12.0),
             active = o.optBoolean("active", true),
         )
@@ -112,7 +113,6 @@ data class AppUser(
     companion object {
         fun fromJson(o: JSONObject): AppUser = AppUser(
             email = o.optString("email"),
-            mobile = o.optString("mobile", ""),
             name = o.optString("name"),
             photoUrl = o.optString("photoUrl", ""),
             isAdmin = o.optBoolean("isAdmin", false),
