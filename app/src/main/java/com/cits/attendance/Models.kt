@@ -195,7 +195,7 @@ object Dates {
     fun monthLabel(month: String): String {
         return try {
             val d = iso.parse("$month-01")
-            SimpleDateFormat("MMMM yyyy", Locale.US).format(d ?: Date())
+            SimpleDateFormat("MMMM yyyy", Locale.US).apply { timeZone = ist }.format(d ?: Date())
         } catch (e: Exception) {
             month
         }
@@ -211,7 +211,7 @@ object Dates {
     }
 
     fun shiftMonth(month: String, delta: Int): String {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(ist)
         cal.time = iso.parse("$month-01") ?: Date()
         cal.add(Calendar.MONTH, delta)
         return SimpleDateFormat("yyyy-MM", Locale.US).format(cal.time)
@@ -224,7 +224,7 @@ object Dates {
     }
 
     private fun dayOfWeek(dateIso: String): Int {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(ist)
         cal.time = iso.parse(dateIso) ?: return Calendar.SUNDAY
         return cal.get(Calendar.DAY_OF_WEEK)
     }
@@ -254,7 +254,7 @@ object Dates {
     }
 
     private fun nextDay(dateIso: String): String {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(ist)
         cal.time = iso.parse(dateIso) ?: return dateIso
         cal.add(Calendar.DAY_OF_MONTH, 1)
         return iso.format(cal.time)
@@ -262,7 +262,7 @@ object Dates {
 
     /** Mahine ke working days, aaj tak (future din count nahi hote). */
     fun workingDays(month: String, uptoIso: String, holidays: Set<String>): Int {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(ist)
         cal.time = iso.parse("$month-01") ?: return 0
         val lastDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
         val monthEnd = String.format(Locale.US, "%s-%02d", month, lastDay)
