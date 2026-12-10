@@ -1294,7 +1294,7 @@ async function verifyRegistration(){
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    msg.textContent = 'Registration complete. Waiting for admin approval.';
+    msg.textContent = 'Registration complete. You can sign in now.';
     window.markOtp('rgOtp', 'ok', 'Email verified');
     $('regOtpBox').classList.add('hide');
   }catch(e){
@@ -1337,7 +1337,7 @@ async function checkVerifyLink(){
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    if (msg) msg.textContent = 'Email verified. Waiting for admin approval.';
+    if (msg) msg.textContent = 'Email verified. You can sign in now.';
     history.replaceState({}, '', location.pathname);
   }catch(e){
     if (msg) msg.textContent = 'Link verification failed: ' + e.message;
