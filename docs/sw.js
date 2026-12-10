@@ -1,8 +1,6 @@
 /* CITS Attendance - service worker (PWA offline shell) */
-const CACHE = "cits-shell-v1";
+const CACHE = "cits-shell-v3";
 const ASSETS = [
-  "./",
-  "./index.html",
   "./manifest.json",
   "./icon.png",
   "./icon-192.png",
@@ -14,7 +12,9 @@ const ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((cache) => Promise.all(ASSETS.map((a) => cache.add(a).catch(() => null))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -27,23 +27,37 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  if (request.method !== "GET") return;
+  const req = event.request;
+  if (req.method !== "GET") return;
 
-  const url = new URL(request.url);
-  // Server API aur CDN requests ko network par hi chhod do
-  if (url.origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  const isDoc = req.mode === "navigate" ||
+                url.pathname.endsWith("/") ||
+                url.pathname.endsWith("index.html");
 
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-          return response;
+  if (isDoc) {
+    // network-first: naya version hamesha pehle
+    event.respondWith(
+      fetch(req, { cache: "no-store" })
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
+          return res;
         })
-        .catch(() => caches.match("./index.html"));
+        .catch(() => caches.match(req).then((r) => r || caches.match("./index.html")))
+    );
+    return;
+  }
+
+  // cache-first for icons / manifest
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy));
+        return res;
+      });
     })
   );
 });
