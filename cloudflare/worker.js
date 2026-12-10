@@ -137,6 +137,21 @@ async function sendMail(env, to, subject, text, htmlBody) {
 
 /* ------------------------------------------------------------ token verification */
 
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function randomHex(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function validPassword(pw) {
+  const p = String(pw || "");
+  return p.length >= 8 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p);
+}
+
 async function firebaseLookup(env, idToken) {
   const key = env.FIREBASE_API_KEY;
   if (!key) throw new Error("Server is missing FIREBASE_API_KEY");
@@ -265,6 +280,11 @@ async function handle(request, env) {
     if (!gender) return json({ error: "Select gender" }, 400);
     if (!institute) return json({ error: "Select your NSTI / institute" }, 400);
 
+    const password = String(b.password || "");
+    if (!validPassword(password)) {
+      return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
+    }
+
     try {
       await verifyMobileToken(env, String(b.idToken || ""), mobile);
     } catch (e) {
@@ -277,7 +297,7 @@ async function handle(request, env) {
     if (dupMobile) return json({ error: "This mobile number is already registered" }, 409);
 
     const otp = String(Math.floor(100000 + Math.random() * 900000));
-    const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity });
+    const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity, password });
     await env.DB.prepare(
       "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
     ).bind(email, otp, Date.now() + 10 * 60 * 1000, payload).run();
@@ -307,18 +327,22 @@ async function handle(request, env) {
     let pl = {};
     try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
     const now = new Date().toISOString();
+    const salt = randomHex(16);
+    const passHash = await sha256Hex(salt + ":" + String(pl.password || ""));
     await env.DB.prepare(
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
         status, email_verified, mobile_verified, via, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,'pending',1,1,'web',?)
+       VALUES (?,?,?,?,?,?,?,?,?,'pending',1,1,'web',?,?,?)
        ON CONFLICT(email) DO UPDATE SET
          name=excluded.name, address=excluded.address, cits_no=excluded.cits_no, mobile=excluded.mobile,
          trade=excluded.trade, gender=excluded.gender, institute=excluded.institute,
          institute_city=excluded.institute_city, status='pending',
-         email_verified=1, mobile_verified=1, created_at=excluded.created_at`
+         email_verified=1, mobile_verified=1, created_at=excluded.created_at,
+         pass_hash=excluded.pass_hash, pass_salt=excluded.pass_salt`
     ).bind(pl.email || email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
-           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now).run();
+           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
+           passHash, salt).run();
 
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
     return json({ ok: true, status: "pending", message: "Registration complete. Waiting for admin approval." });
@@ -375,6 +399,67 @@ async function handle(request, env) {
     await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
     return json({ ok: true, status: "pending", message: "Email verified. Waiting for admin approval." });
+  }
+
+  if (method === "POST" && p === "/api/password-login") {
+    const b = await body();
+    const ident = String(b.id || "").trim().toLowerCase();
+    const phone = ident.replace(/[^0-9]/g, "").slice(-10);
+    const password = String(b.password || "");
+    if (!ident || !password) return json({ error: "Enter your email / mobile and password" }, 400);
+
+    const row = await env.DB.prepare(
+      "SELECT * FROM registrations WHERE lower(email) = ? OR mobile = ?"
+    ).bind(ident, phone).first();
+    if (!row || !row.pass_hash) return json({ error: "No password account found for this email or mobile" }, 404);
+
+    const hash = await sha256Hex(String(row.pass_salt || "") + ":" + password);
+    if (hash !== row.pass_hash) return json({ error: "Incorrect password" }, 401);
+    if (row.status !== "approved") {
+      return json({
+        error: row.status === "rejected"
+          ? "Your registration was rejected. Please contact the admin."
+          : "Your registration is waiting for admin approval."
+      }, 403);
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO users (email, name, is_admin, last_seen) VALUES (?,?,?,?)
+       ON CONFLICT(email) DO UPDATE SET last_seen = excluded.last_seen`
+    ).bind(row.email, row.name || "", 0, new Date().toISOString()).run();
+
+    const month = todayIso().slice(0, 7);
+    const summary = await buildSummary(env, month);
+    const mine = summary.rows.find((r) => (r.email || "").toLowerCase() === String(row.email).toLowerCase()) || null;
+    return json({
+      ok: true,
+      user: { email: row.email, name: row.name, isAdmin: false },
+      summary, mine,
+      holidays: await allHolidays(env)
+    });
+  }
+
+  if (method === "POST" && p === "/api/password-reset") {
+    const b = await body();
+    const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+    const password = String(b.password || "");
+    if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+    if (!validPassword(password)) {
+      return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
+    }
+    try {
+      await verifyMobileToken(env, String(b.idToken || ""), mobile);
+    } catch (e) {
+      return json({ error: e.message }, 401);
+    }
+    const row = await env.DB.prepare("SELECT email FROM registrations WHERE mobile = ?").bind(mobile).first();
+    if (!row) return json({ error: "No account found for this mobile number" }, 404);
+
+    const salt = randomHex(16);
+    const passHash = await sha256Hex(salt + ":" + password);
+    await env.DB.prepare("UPDATE registrations SET pass_hash = ?, pass_salt = ? WHERE mobile = ?")
+      .bind(passHash, salt, mobile).run();
+    return json({ ok: true, message: "Password updated. You can sign in now." });
   }
 
   if (method === "POST" && p === "/api/web-login") {
