@@ -6,23 +6,23 @@
 const IST = "Asia/Kolkata";
 
 const DEFAULT_HOLIDAYS = [
-  { date: "2026-01-28", name: "Republic Day" },
-  { date: "2026-03-03", name: "Holi (Dhulivandan)" },
-  { date: "2026-03-19", name: "Gudi Padava" },
-  { date: "2026-03-21", name: "Id-ul-Fitr (Ramzan Id)" },
-  { date: "2026-03-31", name: "Mahavir Jayanti" },
-  { date: "2026-04-03", name: "Good Friday" },
-  { date: "2026-05-01", name: "Buddha Purnima" },
-  { date: "2026-05-27", name: "Id-ul-Zuha (Bakri Id)" },
-  { date: "2026-06-26", name: "Muharram" },
-  { date: "2026-08-15", name: "Independence Day" },
   { date: "2026-08-26", name: "Id-e-Milad" },
+  { date: "2026-09-04", name: "Janmashtami" },
   { date: "2026-09-14", name: "Ganesh Chaturthi" },
   { date: "2026-10-02", name: "Mahatma Gandhi Jayanti" },
   { date: "2026-10-20", name: "Dussehra (Vijayadashami)" },
   { date: "2026-11-08", name: "Diwali (Deepavali)" },
   { date: "2026-11-24", name: "Guru Nanak Jayanti" },
-  { date: "2026-12-25", name: "Christmas Day" }
+  { date: "2026-12-25", name: "Christmas Day" },
+  { date: "2027-01-26", name: "Republic Day" },
+  { date: "2027-03-10", name: "Id-ul-Fitr (Ramzan Id)" },
+  { date: "2027-03-23", name: "Holi" },
+  { date: "2027-03-26", name: "Good Friday" },
+  { date: "2027-04-15", name: "Ram Navami" },
+  { date: "2027-04-19", name: "Mahavir Jayanti" },
+  { date: "2027-05-17", name: "Id-ul-Zuha (Bakri Id)" },
+  { date: "2027-05-20", name: "Buddha Purnima" },
+  { date: "2027-06-16", name: "Muharram" }
 ];
 
 function todayIso() {
@@ -333,11 +333,11 @@ async function handle(request, env) {
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
         status, email_verified, mobile_verified, via, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,'pending',1,1,'web',?,?,?)
+       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'web',?,?,?)
        ON CONFLICT(email) DO UPDATE SET
          name=excluded.name, address=excluded.address, cits_no=excluded.cits_no, mobile=excluded.mobile,
          trade=excluded.trade, gender=excluded.gender, institute=excluded.institute,
-         institute_city=excluded.institute_city, status='pending',
+         institute_city=excluded.institute_city, status='approved',
          email_verified=1, mobile_verified=1, created_at=excluded.created_at,
          pass_hash=excluded.pass_hash, pass_salt=excluded.pass_salt`
     ).bind(pl.email || email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
@@ -345,7 +345,7 @@ async function handle(request, env) {
            passHash, salt).run();
 
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
-    return json({ ok: true, status: "pending", message: "Registration complete. Waiting for admin approval." });
+    return json({ ok: true, status: "approved", message: "Registration complete. You can sign in now." });
   }
 
   if (method === "POST" && p === "/api/register/send-link") {
@@ -390,15 +390,15 @@ async function handle(request, env) {
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
         status, email_verified, mobile_verified, via, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,'pending',1,1,'link',?)
+       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'link',?)
        ON CONFLICT(email) DO UPDATE SET
-         status='pending', email_verified=1, mobile_verified=1, created_at=excluded.created_at`
+         status='approved', email_verified=1, mobile_verified=1, created_at=excluded.created_at`
     ).bind(pl.email || link.email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
            pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now).run();
 
     await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
-    return json({ ok: true, status: "pending", message: "Email verified. Waiting for admin approval." });
+    return json({ ok: true, status: "approved", message: "Email verified. You can sign in now." });
   }
 
   if (method === "POST" && p === "/api/password-login") {
@@ -553,6 +553,15 @@ async function handle(request, env) {
       .bind(action, new Date().toISOString(), email).run();
     if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
     return json({ ok: true, status: action });
+  }
+
+  if (method === "POST" && p === "/api/registrations/delete") {
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    if (!email) return json({ error: "Email is required" }, 400);
+    const r = await env.DB.prepare("DELETE FROM registrations WHERE email = ?").bind(email).run();
+    if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
+    return json({ ok: true, deleted: email });
   }
 
   if (method === "POST" && p === "/api/registrations/create") {
@@ -833,13 +842,18 @@ async function loadRegs(){
       const cls = st === 'approved' ? 'p' : (st === 'rejected' ? 'a' : 'l');
       const btns = st === 'pending'
         ? '<button onclick="approve(\\''+r.email+'\\',\\'approve\\')">Approve</button> <button class="ghost" onclick="approve(\\''+r.email+'\\',\\'reject\\')">Reject</button>'
-        : '';
+        : (st === 'approved' ? '<button class="ghost" onclick="removeReg(\\''+r.email+'\\')">Remove</button>' : '<button class="ghost" onclick="removeReg(\\''+r.email+'\\')">Remove</button>');
       return '<tr><td>'+esc(r.name)+'</td><td>'+esc(r.citsRegNo||'')+'</td><td>'+esc(r.institute||'-')+'</td><td>'+esc(r.mobile||'')+'</td><td>'+esc(r.email)+'</td><td>'+esc(r.trade||'')+'</td><td class="'+cls+'">'+esc(st)+'</td><td>'+btns+'</td></tr>';
     }).join('') : '<tr><td colspan="8" class="muted">No registrations</td></tr>';
   }catch(e){ $('regs').innerHTML = '<tr><td colspan="8" class="muted">Load failed: '+esc(e.message)+'</td></tr>'; }
 }
 async function approve(email, action){
   try{ await api('/api/registrations/approve', {method:'POST', body: JSON.stringify({email, action})}); loadRegs(); }
+  catch(e){ alert('Failed: '+e.message); }
+}
+async function removeReg(email){
+  if(!confirm('Remove ' + email + ' from the list?')) return;
+  try{ await api('/api/registrations/delete', {method:'POST', body: JSON.stringify({email: email})}); loadRegs(); }
   catch(e){ alert('Failed: '+e.message); }
 }
 async function loadHols(){
