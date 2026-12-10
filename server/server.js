@@ -291,6 +291,18 @@ async function sendVerifyLink(email, link) {
 }
 
 
+
+function sha256Hex(str) {
+  return require("crypto").createHash("sha256").update(String(str), "utf8").digest("hex");
+}
+function randomHex(n) {
+  return require("crypto").randomBytes(n).toString("hex");
+}
+function validPassword(pw) {
+  const p = String(pw || "");
+  return p.length >= 8 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p);
+}
+
 async function verifyMobileToken(idToken, mobile) {
   const key = process.env.FIREBASE_API_KEY || "";
   if (!key) throw new Error("Server is missing FIREBASE_API_KEY (Firebase web API key)");
@@ -517,6 +529,66 @@ const server = http.createServer(async (req, res) => {
     return res.end(dashboardHtml());
   }
 
+  if (req.method === "POST" && p === "/api/password-login") {
+    try {
+      const b = await readBody(req);
+      const ident = String(b.id || "").trim().toLowerCase();
+      const phone = ident.replace(/[^0-9]/g, "").slice(-10);
+      const password = String(b.password || "");
+      if (!ident || !password) return json(res, 400, { error: "Enter your email / mobile and password" });
+
+      const regs = data.registrations || [];
+      const row = regs.find((r) => (r.email || "").toLowerCase() === ident) ||
+                  regs.find((r) => (r.mobile || "").slice(-10) === phone);
+      if (!row || !row.passHash) return json(res, 404, { error: "No password account found for this email or mobile" });
+
+      const hash = sha256Hex(String(row.passSalt || "") + ":" + password);
+      if (hash !== row.passHash) return json(res, 401, { error: "Incorrect password" });
+      if (row.status !== "approved") {
+        return json(res, 403, {
+          error: row.status === "rejected"
+            ? "Your registration was rejected. Please contact the admin."
+            : "Your registration is waiting for admin approval.",
+        });
+      }
+      return json(res, 200, {
+        ok: true,
+        user: { email: row.email, name: row.name, isAdmin: false },
+        holidays: data.holidays || [],
+      });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && p === "/api/password-reset") {
+    try {
+      const b = await readBody(req);
+      const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+      const password = String(b.password || "");
+      if (mobile.length !== 10) return json(res, 400, { error: "Enter a 10 digit mobile number" });
+      if (!validPassword(password)) {
+        return json(res, 400, { error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" });
+      }
+      try {
+        await verifyMobileToken(String(b.idToken || ""), mobile);
+      } catch (e) {
+        return json(res, 401, { error: e.message });
+      }
+      const regs = data.registrations || [];
+      const row = regs.find((r) => (r.mobile || "").slice(-10) === mobile);
+      if (!row) return json(res, 404, { error: "No account found for this mobile number" });
+
+      const salt = randomHex(16);
+      row.passSalt = salt;
+      row.passHash = sha256Hex(salt + ":" + password);
+      saveData();
+      return json(res, 200, { ok: true, message: "Password updated. You can sign in now." });
+    } catch (e) {
+      return json(res, 400, { error: e.message });
+    }
+  }
+
   if (req.method === "POST" && p === "/api/web-login") {
     try {
       const authHeader = req.headers["authorization"] || "";
@@ -614,6 +686,11 @@ const server = http.createServer(async (req, res) => {
       if (!trade) return json(res, 400, { error: "Select a trade" });
       if (!gender) return json(res, 400, { error: "Select gender" });
 
+      const password = String(b.password || "");
+      if (!validPassword(password)) {
+        return json(res, 400, { error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" });
+      }
+
       const idToken = String(b.idToken || "");
       try {
         await verifyMobileToken(idToken, mobile);
@@ -705,11 +782,16 @@ const server = http.createServer(async (req, res) => {
       if (entry.otp !== otp) return json(res, 400, { error: "Incorrect OTP" });
 
       const regs = data.registrations || (data.registrations = []);
+      const salt = randomHex(16);
+      const passHash = sha256Hex(salt + ":" + String(entry.payload.password || ""));
       const rec = Object.assign({}, entry.payload, {
         status: "pending",
         createdAt: new Date().toISOString(),
         emailVerified: true,
+        passHash,
+        passSalt: salt,
       });
+      delete rec.password;
       const i = regs.findIndex((r) => r.email === email);
       if (i >= 0) regs[i] = rec; else regs.push(rec);
       pendingOtps.delete(email);
