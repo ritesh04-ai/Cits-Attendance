@@ -12,3 +12,20 @@ captures/
 .kotlin/
 server/data.json
 *.log
+
+# ---------- secrets (kabhi commit nahi karne) ----------
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore-base64.txt
+keystore*.txt
+.env
+.env.*
+*.pem
+*.key
+secrets.json
+serviceAccount*.json
+*-service-account.json
+data.json
+cits-*.zip
