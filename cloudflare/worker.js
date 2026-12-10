@@ -152,20 +152,62 @@ function validPassword(pw) {
   return p.length >= 8 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p);
 }
 
+function b64urlToBytes(str) {
+  const b64 = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+  const bin = atob(pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64urlToStr(str) {
+  return new TextDecoder().decode(b64urlToBytes(str));
+}
+
+let JWKS_CACHE = { keys: null, at: 0 };
+
+async function googleKeys() {
+  const now = Date.now();
+  if (JWKS_CACHE.keys && now - JWKS_CACHE.at < 3600 * 1000) return JWKS_CACHE.keys;
+  const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+  if (!r.ok) throw new Error("Could not load Google signing keys");
+  const d = await r.json();
+  JWKS_CACHE = { keys: d.keys || [], at: now };
+  return JWKS_CACHE.keys;
+}
+
+/* Firebase ID token ko Google ke public keys se verify karta hai - API key ki zaroorat nahi */
 async function firebaseLookup(env, idToken) {
-  const key = env.FIREBASE_API_KEY;
-  if (!key) throw new Error("Server is missing FIREBASE_API_KEY");
-  if (!idToken) throw new Error("Missing Firebase token");
-  const r = await fetch(
-    "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(key),
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken }) }
+  const projectId = env.FIREBASE_PROJECT_ID || "cits-attendance";
+  const token = String(idToken || "");
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("Invalid sign-in token");
+
+  const header = JSON.parse(b64urlToStr(parts[0]));
+  const payload = JSON.parse(b64urlToStr(parts[1]));
+
+  if (payload.aud !== projectId) throw new Error("Token does not belong to this project");
+  if (payload.iss !== "https://securetoken.google.com/" + projectId) throw new Error("Invalid token issuer");
+  const now = Math.floor(Date.now() / 1000);
+  if (!payload.exp || payload.exp < now) throw new Error("Sign-in token expired. Please try again.");
+  if (!payload.sub && !payload.user_id) throw new Error("Invalid token subject");
+
+  const keys = await googleKeys();
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) throw new Error("Signing key not found for this token");
+
+  const key = await crypto.subtle.importKey(
+    "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]
   );
-  let d = {};
-  try { d = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error("Token verification failed: " + ((d.error && d.error.message) || ("HTTP " + r.status)));
-  const u = (d.users || [])[0];
-  if (!u) throw new Error("Token verification failed: no user");
-  return u;
+  const data = new TextEncoder().encode(parts[0] + "." + parts[1]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlToBytes(parts[2]), data);
+  if (!ok) throw new Error("Token signature is not valid");
+
+  return {
+    phoneNumber: payload.phone_number || "",
+    email: payload.email || "",
+    localId: payload.user_id || payload.sub || ""
+  };
 }
 
 async function verifyMobileToken(env, idToken, mobile) {
