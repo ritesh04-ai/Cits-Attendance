@@ -1193,54 +1193,43 @@ function regFormData(){
   };
 }
 
-function regSendMobileOtp(){
+async function regSendMobileOtp(){
   const msg = $('rgMobileMsg');
-  const d = regFormData();
-  if (!d.name || !d.citsRegNo || d.mobile.length !== 10 || !d.email || !d.trade || !d.gender || !d.institute){
-    msg.textContent = 'Fill every field first (mobile must be 10 digits).';
-    return;
-  }
-  if (!window.firebase || !firebase.auth){
-    msg.textContent = 'Firebase is not ready. Reload the page.';
-    return;
-  }
-  msg.textContent = 'Sending OTP to +91 ' + d.mobile + '...';
+  const mobile = ($('rgMobile').value || '').replace(/[^0-9]/g, '').slice(-10);
+  if (mobile.length !== 10){ msg.textContent = 'Enter a 10 digit mobile number.'; return; }
+  msg.textContent = 'Sending OTP to +91 ' + mobile + '...';
   try{
-    if (!regRecaptcha) regRecaptcha = new firebase.auth.RecaptchaVerifier('regRecaptcha', { size: 'invisible' });
-    firebase.auth().signInWithPhoneNumber('+91' + d.mobile, regRecaptcha)
-      .then(function(conf){
-        regConfirmation = conf;
-        $('rgMobileBox').classList.remove('hide');
-        msg.textContent = 'OTP sent to +91 ' + d.mobile + '. Enter it below.';
-      })
-      .catch(function(e){
-        msg.textContent = 'Could not send OTP: ' + e.message;
-        if (regRecaptcha) { try { regRecaptcha.clear(); } catch (x) {} regRecaptcha = null; }
-      });
+    const FB = await waitForFB();
+    if (!CONFIG.fb.apiKey) throw new Error('Firebase config missing');
+    FB.init({ apiKey: CONFIG.fb.apiKey, authDomain: CONFIG.fb.authDomain, projectId: CONFIG.fb.projectId, appId: CONFIG.fb.appId });
+    await FB.sendOtp('+91' + mobile);
+    $('rgMobileBox').classList.remove('hide');
+    window.markOtp('rgMobileOtp', null, '');
+    msg.textContent = 'OTP sent to +91 ' + mobile + '.';
+    if (window.startOtpResend) window.startOtpResend('rgMobileOtp');
   }catch(e){
-    msg.textContent = 'Could not send OTP: ' + e.message;
+    msg.textContent = 'Could not send OTP: ' + (e.message || e);
   }
 }
 
-function regVerifyMobileOtp(){
+async function regVerifyMobileOtp(){
   const msg = $('rgMobileMsg');
-  const code = $('rgMobileOtp').value.replace(/[^0-9]/g, '');
+  const code = ($('rgMobileOtp').value || '').replace(/[^0-9]/g, '');
   if (code.length !== 6){ msg.textContent = 'Enter the 6 digit OTP.'; return; }
-  if (!regConfirmation){ msg.textContent = 'Send the OTP first.'; return; }
   msg.textContent = 'Verifying mobile...';
-  regConfirmation.confirm(code).then(function(res){
-    return res.user.getIdToken().then(function(tok){
-      regMobileToken = tok;
-      regMobileNumber = res.user.phoneNumber || ('+91' + regFormData().mobile);
-      msg.textContent = 'Mobile verified: ' + regMobileNumber + '. Now verify your email below.';
-      window.markOtp('rgMobileOtp', 'ok', 'Mobile verified');
-      $('rgEmailSend').disabled = false;
-      $('rgMobileBox').classList.add('hide');
-    });
-  }).catch(function(e){
+  try{
+    const FB = await waitForFB();
+    const tok = await FB.confirmOtp(code);
+    regMobileToken = tok;
+    regMobileNumber = '+91' + (($('rgMobile').value || '').replace(/[^0-9]/g, '').slice(-10));
+    msg.textContent = 'Mobile verified. Now verify your email below.';
+    window.markOtp('rgMobileOtp', 'ok', 'Mobile verified');
+    $('rgEmailSend').disabled = false;
+    $('rgMobileBox').classList.add('hide');
+  }catch(e){
     window.markOtp('rgMobileOtp', 'err', 'Incorrect code. Please try again.');
-    msg.textContent = 'Mobile verification failed: ' + e.message;
-  });
+    msg.textContent = 'Mobile verification failed: ' + (e.message || e);
+  }
 }
 
 async function startRegistration(){
@@ -1735,41 +1724,42 @@ function showPortalSummary(d){
 
 let fpConfirm = null, fpRecaptcha = null, fpToken = null;
 
-function fpSendOtp(){
-  const msg = $("fpMsg");
-  const mobile = $("fpMobile").value.replace(/[^0-9]/g, "").slice(-10);
-  if (mobile.length !== 10){ msg.textContent = "Enter a 10 digit mobile number."; return; }
-  if (!window.firebase || !firebase.auth){ msg.textContent = "Firebase is not ready. Reload the page."; return; }
-  msg.textContent = "Sending OTP to +91 " + mobile + "...";
+async function fpSendOtp(){
+  const msg = $('fpMsg');
+  const mobile = ($('fpMobile').value || '').replace(/[^0-9]/g, '').slice(-10);
+  if (mobile.length !== 10){ msg.textContent = 'Enter a 10 digit mobile number.'; return; }
+  msg.textContent = 'Sending OTP to +91 ' + mobile + '...';
   try{
-    if (!fpRecaptcha) fpRecaptcha = new firebase.auth.RecaptchaVerifier("fpRecaptcha", { size: "invisible" });
-    firebase.auth().signInWithPhoneNumber("+91" + mobile, fpRecaptcha)
-      .then(function(conf){ fpConfirm = conf; $("fpOtpBox").classList.remove("hide"); msg.textContent = "OTP sent. Enter it below."; })
-      .catch(function(e){
-        msg.textContent = "Could not send OTP: " + e.message;
-        if (fpRecaptcha){ try { fpRecaptcha.clear(); } catch (x) {} fpRecaptcha = null; }
-      });
-  }catch(e){ msg.textContent = "Could not send OTP: " + e.message; }
+    const FB = await waitForFB();
+    if (!CONFIG.fb.apiKey) throw new Error('Firebase config missing');
+    FB.init({ apiKey: CONFIG.fb.apiKey, authDomain: CONFIG.fb.authDomain, projectId: CONFIG.fb.projectId, appId: CONFIG.fb.appId });
+    await FB.sendOtp('+91' + mobile);
+    $('fpOtpBox').classList.remove('hide');
+    window.markOtp('fpOtp', null, '');
+    msg.textContent = 'OTP sent. Enter it below.';
+    if (window.startOtpResend) window.startOtpResend('fpOtp');
+  }catch(e){
+    msg.textContent = 'Could not send OTP: ' + (e.message || e);
+  }
 }
 
-function fpVerifyOtp(){
-  const msg = $("fpMsg");
-  const code = $("fpOtp").value.replace(/[^0-9]/g, "");
-  if (code.length !== 6){ msg.textContent = "Enter the 6 digit OTP."; return; }
-  if (!fpConfirm){ msg.textContent = "Send the OTP first."; return; }
-  msg.textContent = "Verifying...";
-  fpConfirm.confirm(code).then(function(res){
-    return res.user.getIdToken().then(function(tok){
-      fpToken = tok;
-      $("fpNewBox").classList.remove("hide");
-      $("fpOtpBox").classList.add("hide");
-      msg.textContent = "Mobile verified. Set your new password below.";
-      window.markOtp("fpOtp", "ok", "Mobile verified");
-    });
-  }).catch(function(e){
-    window.markOtp("fpOtp", "err", "Incorrect code. Please try again.");
-    msg.textContent = "OTP verification failed: " + e.message;
-  });
+async function fpVerifyOtp(){
+  const msg = $('fpMsg');
+  const code = ($('fpOtp').value || '').replace(/[^0-9]/g, '');
+  if (code.length !== 6){ msg.textContent = 'Enter the 6 digit OTP.'; return; }
+  msg.textContent = 'Verifying...';
+  try{
+    const FB = await waitForFB();
+    const tok = await FB.confirmOtp(code);
+    fpToken = tok;
+    $('fpNewBox').classList.remove('hide');
+    $('fpOtpBox').classList.add('hide');
+    msg.textContent = 'Mobile verified. Set your new password below.';
+    window.markOtp('fpOtp', 'ok', 'Mobile verified');
+  }catch(e){
+    window.markOtp('fpOtp', 'err', 'Incorrect code. Please try again.');
+    msg.textContent = 'OTP verification failed: ' + (e.message || e);
+  }
 }
 
 async function fpReset(){
