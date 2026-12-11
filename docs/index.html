@@ -2,8 +2,33 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CITS Attendance — Trainee Attendance Portal</title>
+
+<!-- Open Graph / social -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CITS Attendance">
+<meta property="og:title" content="CITS Attendance — Trainee Attendance Portal">
+<meta property="og:description" content="CITS trainees ke liye attendance portal: mobile aur email OTP se register karo, apni attendance, chutti aur 80% requirement dekho.">
+<meta property="og:url" content="https://ritesh04-ai.github.io/Cits-Attendance/">
+<meta property="og:image" content="https://ritesh04-ai.github.io/Cits-Attendance/icon-512.png">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
+<meta property="og:locale" content="en_IN">
+
+<!-- Twitter -->
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="CITS Attendance — Trainee Attendance Portal">
+<meta name="twitter:description" content="CITS trainees ke liye attendance portal: registration, OTP verification, attendance percentage aur leave balance.">
+<meta name="twitter:image" content="https://ritesh04-ai.github.io/Cits-Attendance/icon-512.png">
+
+<link rel="canonical" href="https://ritesh04-ai.github.io/Cits-Attendance/">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#0F4C81">
+
 <meta name="description" content="Attendance for CITS trainees: import from a screenshot, track in/out time, leave balance and monthly reports.">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.json">
@@ -265,6 +290,21 @@
   }
   .otp-boxes input:focus{border-color:#FF9933;box-shadow:0 0 0 3px rgba(255,153,51,.18);transform:translateY(-1px)}
   .otp-boxes input.filled{border-color:rgba(255,153,51,.55)}
+  .cap-wrap{display:flex;align-items:center;gap:8px;margin-top:12px}
+  .cap-code{
+    flex:1;height:46px;display:flex;align-items:center;justify-content:center;
+    font-family:'Courier New',monospace;font-size:22px;font-weight:800;letter-spacing:4px;
+    color:#0F4C81;background:#F2F7FC;border:1px solid #D7E3EE;border-radius:10px;
+    text-decoration:line-through;text-decoration-color:rgba(15,76,129,.35);
+    user-select:none;transform:skewX(-6deg);
+  }
+  .cap-refresh{width:40px;height:46px;border:1px solid #D7E3EE;background:#fff;border-radius:10px;color:#0F4C81;font-size:18px;cursor:pointer}
+  .otp-verify{
+    display:block;width:100%;height:42px;margin-top:14px;border-radius:11px;border:0;
+    background:linear-gradient(135deg,#FF9933,#E07B1F);color:#1B1205;
+    font-family:inherit;font-size:14px;font-weight:800;cursor:pointer;
+  }
+  .otp-verify:disabled{opacity:.45;cursor:not-allowed}
   .otp-card.err .otp-boxes input{border-color:#e0554a;color:#ffb4ad;background:rgba(224,85,74,.10)}
   .otp-card.ok .otp-boxes input{border-color:#2fae74;color:#bff0d6;background:rgba(47,174,116,.12)}
   .otp-msg{font-size:11.5px;margin-top:8px;min-height:16px;color:#93a8bd}
@@ -641,7 +681,15 @@
                 <input id="phoneInput" type="tel" inputmode="numeric" placeholder=" ">
                 <label for="phoneInput">Mobile number</label>
               </div>
-              <button class="btn-soft" onclick="sendOtp()">Send OTP</button>
+              <div class="cap-wrap">
+                <div class="cap-code" id="capCode" aria-label="captcha">----</div>
+                <button type="button" class="cap-refresh" onclick="newCaptcha()" aria-label="new code">&#8635;</button>
+              </div>
+              <div class="input-box">
+                <input id="capInput" placeholder=" " autocomplete="off" oninput="checkCaptcha()">
+                <label for="capInput">Type the code above</label>
+              </div>
+              <button class="btn-soft" id="sendOtpBtn" onclick="sendOtp()" disabled>Send OTP</button>
               <div id="otpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-otpInput">
                   <div class="otp-sphere" data-sphere></div>
@@ -1232,6 +1280,7 @@ function togglePhoneMode(){
   const on = !box.classList.contains('hide');
   $('phoneToggle').textContent = on ? 'Sign in with Google' : 'Sign in with mobile number';
   $('loginMsg').textContent = '';
+  if (on) newCaptcha();
 }
 
 function cleanPhone(raw){
@@ -1854,6 +1903,30 @@ async function passwordLogin(){
 
 let TD = { dash: null, rows: [], session: "" };
 
+
+/* ---------------- captcha (letters + numbers + symbols) ---------------- */
+const CAP_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$%&*!";
+let CAPTCHA = "";
+
+function newCaptcha(){
+  let out = "";
+  for (let i = 0; i < 6; i++) out += CAP_CHARS[Math.floor(Math.random() * CAP_CHARS.length)];
+  CAPTCHA = out;
+  const el = document.getElementById("capCode");
+  if (el) el.textContent = out;
+  const inp = document.getElementById("capInput");
+  if (inp) inp.value = "";
+  const btn = document.getElementById("sendOtpBtn");
+  if (btn) btn.disabled = true;
+}
+
+function checkCaptcha(){
+  const inp = document.getElementById("capInput");
+  const btn = document.getElementById("sendOtpBtn");
+  if (!inp || !btn) return;
+  btn.disabled = (inp.value !== CAPTCHA);
+}
+
 function showPortalSummary(d){
   const box = $("portalData");
   if (!box) return;
@@ -2241,12 +2314,43 @@ window.toggleInstituteOther = function(){
     }
     var inputs = Array.prototype.slice.call(wrap.querySelectorAll('input'));
 
-    function submitIfFull(){
-      var v = sync(card);
-      if (v.length !== len) return;
-      var m = MAP[target];
-      var fn = m && window[m.verify];
-      if (typeof fn === 'function') setTimeout(fn, 130);
+    var LABELS = {
+      otpInput: "Verify and sign in",
+      fpOtp: "Verify OTP",
+      rgMobileOtp: "Verify mobile",
+      rgOtp: "Verify email"
+    };
+    var isLoginOtp = (target === "otpInput");
+
+    if (isLoginOtp){
+      /* login: auto verify (captcha pehle hi lag chuka hai) */
+      function submitIfFull(){
+        var v = sync(card);
+        if (v.length !== len) return;
+        var m = MAP[target];
+        var fn = m && window[m.verify];
+        if (typeof fn === "function") setTimeout(fn, 130);
+      }
+    } else {
+      var vbtn = document.createElement("button");
+      vbtn.type = "button";
+      vbtn.className = "otp-verify";
+      vbtn.textContent = LABELS[target] || "Verify";
+      vbtn.disabled = true;
+      wrap.parentNode.insertBefore(vbtn, wrap.nextSibling);
+
+      function submitIfFull(){
+        var v = sync(card);
+        vbtn.disabled = (v.length !== len);
+      }
+
+      vbtn.addEventListener("click", function(){
+        var v = sync(card);
+        if (v.length !== len) return;
+        var m = MAP[target];
+        var fn = m && window[m.verify];
+        if (typeof fn === "function") fn();
+      });
     }
 
     inputs.forEach(function(inp, idx){

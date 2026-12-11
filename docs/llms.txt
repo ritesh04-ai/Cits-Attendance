@@ -1,0 +1,26 @@
+# CITS Attendance
+
+> Attendance portal for CITS (Craftsmen Training Scheme) trainees at NSTI institutes.
+> Trainees register once, verify mobile and email with OTP, then sign in to see their
+> attendance percentage, leave balance and day-wise record. 80% attendance is required.
+
+## What this site does
+
+- Registration with CITS registration number, trade, NSTI institute, current and permanent address
+- Mobile OTP and email OTP verification
+- Password sign-in, Google sign-in and mobile OTP sign-in
+- Forgot password with mobile OTP reset
+- Trainee dashboard: present, absent, leave left, attendance percentage
+- Attendance upload from a screenshot (OCR) or an XML/CSV export
+- 5-day working week (Monday to Friday); CNDGT holidays are never counted as absent
+- Session 2026-27: 17 August 2026 to 31 May 2027, 191 working days, 38 leave days allowed
+
+## Key pages
+
+- [Home](https://ritesh04-ai.github.io/Cits-Attendance/): registration, sign-in and trainee dashboard
+- [Privacy policy](https://ritesh04-ai.github.io/Cits-Attendance/PRIVACY.md): what data is stored and why
+
+## Notes
+
+- This is an institute tool, not a public directory.
+- Data is stored in Cloudflare D1; passwords are stored as salted PBKDF2 hashes.
