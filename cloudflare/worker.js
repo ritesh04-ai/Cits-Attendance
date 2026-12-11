@@ -390,7 +390,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-11-d1fix",
+      version: "2026-12-11-traineefix",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -500,6 +500,17 @@ async function handle(request, env) {
            pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
            passHash, salt).run();
 
+    /* trainee record banao - login ke baad apni attendance dikhe */
+    try {
+      await env.DB.prepare(
+        `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, roll=excluded.roll, batch=excluded.batch,
+           email=excluded.email, mobile=excluded.mobile, updated_at=excluded.updated_at`
+      ).bind("reg:" + String(pl.email || email).toLowerCase(), pl.name || "", pl.citsNo || "",
+             pl.trade || "", String(pl.email || email).toLowerCase(), pl.mobile || "", 12, 1, now).run();
+    } catch (e) {}
+
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
     return json({ ok: true, status: "approved", message: "Registration complete. You can sign in now." });
   }
@@ -551,6 +562,16 @@ async function handle(request, env) {
          status='approved', email_verified=1, mobile_verified=1, created_at=excluded.created_at`
     ).bind(pl.email || link.email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
            pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now).run();
+
+    try {
+      await env.DB.prepare(
+        `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, roll=excluded.roll, batch=excluded.batch,
+           email=excluded.email, mobile=excluded.mobile, updated_at=excluded.updated_at`
+      ).bind("reg:" + String(pl.email || link.email).toLowerCase(), pl.name || "", pl.citsNo || "",
+             pl.trade || "", String(pl.email || link.email).toLowerCase(), pl.mobile || "", 12, 1, now).run();
+    } catch (e) {}
 
     await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
