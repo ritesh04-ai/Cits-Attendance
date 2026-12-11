@@ -1,0 +1,67 @@
+CITS ATTENDANCE — UPLOAD GUIDE (12 Dec 2026)
+=============================================
+
+FILE KAHAN JAYEGI
+-----------------
+docs/index.html                  -> GitHub: docs/index.html
+docs/sw.js                       -> GitHub: docs/sw.js
+docs/sitemap.xml                 -> GitHub: docs/sitemap.xml
+docs/robots.txt                  -> GitHub: docs/robots.txt
+docs/llms.txt                    -> GitHub: docs/llms.txt
+cloudflare/worker.js             -> GitHub: cloudflare/worker.js
+cloudflare/wrangler.toml         -> GitHub: cloudflare/wrangler.toml
+.github/workflows/deploy-worker.yml -> GitHub: .github/workflows/deploy-worker.yml
+
+UPLOAD KAISE
+------------
+1. GitHub repo kholo: github.com/ritesh04-ai/Cits-Attendance
+2. Target folder kholo (jaise docs)
+3. Add file -> Upload files -> file chuno -> Commit changes
+4. Worker upload hone par GitHub Actions khud deploy karega (1-2 min)
+
+VERIFY
+------
+Worker:  https://citsattendance2.riteshsayam2004.workers.dev/api/diag
+         -> "version": "2026-12-12-fix2"
+
+Site:    https://ritesh04-ai.github.io/Cits-Attendance/
+         -> login page khule, Mobile OTP par captcha dikhe
+
+Sitemap: https://ritesh04-ai.github.io/Cits-Attendance/sitemap.xml
+llms:    https://ritesh04-ai.github.io/Cits-Attendance/llms.txt
+
+IS BUILD ME KYA HAI
+-------------------
+index.html
+  - Registration: current + permanent address, checkbox, password eye icon
+  - Digit sphere OTP
+  - Login: captcha (letters + numbers + symbols) phir mobile OTP
+  - Forgot password + Registration: alag Verify button (auto-verify nahi)
+  - Trainee dashboard: naam, CITS no, present/absent, attendance %
+  - 80% bar, chutti: total 38 / li hui / bachi hui / aur kitni le sakte hain
+  - Session line: 17 Aug 2026 - 31 May 2027, 191 working days, 153 present chahiye
+  - Screenshot (OCR) ya XML/CSV upload se attendance
+  - Open Graph + Twitter tags, canonical, no-cache meta
+
+sw.js
+  - Kuch cache nahi. Har request network se. Purana cache delete.
+
+worker.js  (version 2026-12-12-fix2)
+  - JWT verification (Firebase API key ki zaroorat nahi)
+  - PBKDF2 password hashing (10,000 iterations) + constant-time compare
+  - Rate limit: register 8/10min, login 12/10min, reset 8/15min
+  - Brute force: 5 galat password -> 15 min lock (account level)
+  - CORS sirf site origin par
+  - Session token (HMAC) password login ke liye
+  - /api/me aur /api/my-attendance/save (trainee dashboard)
+  - Login par trainee record khud ban jata hai (self-heal)
+  - 17 holidays (session 2026-27)
+
+SECRETS (Cloudflare dashboard me, GitHub me nahi)
+--------------------------------------------------
+APP_TOKEN          = Cits@Admin#2026x9
+ADMIN_EMAILS       = riteshsayam2004@gmail.com
+FIREBASE_PROJECT_ID= cits-attendance
+BREVO_API_KEY      = xkeysib-...
+MAIL_FROM          = riteshsayam2004@gmail.com
+SITE_URL           = https://ritesh04-ai.github.io/Cits-Attendance
