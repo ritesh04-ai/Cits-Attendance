@@ -333,7 +333,14 @@ async function buildSummary(env, month) {
 /* ------------------------------------------------------------ routes */
 
 async function handle(request, env) {
-  if (env.SITE_URL) SITE_ORIGIN = String(env.SITE_URL).replace(/\/$/, "");
+  if (env.SITE_URL) {
+    try { SITE_ORIGIN = new URL(String(env.SITE_URL)).origin; }
+    catch (e) { SITE_ORIGIN = String(env.SITE_URL).replace(/\/+$/, ""); }
+  }
+  const reqOrigin = request.headers.get("Origin");
+  if (reqOrigin && (reqOrigin === SITE_ORIGIN || reqOrigin === SITE_ORIGIN.replace(/\/+$/, ""))) {
+    SITE_ORIGIN = reqOrigin;
+  }
   const url = new URL(request.url);
   const p = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
