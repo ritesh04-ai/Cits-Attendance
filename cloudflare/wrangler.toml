@@ -2,8 +2,13 @@ name = "citsattendance2"
 main = "worker.js"
 compatibility_date = "2024-11-01"
 
-# dashboard se set kiye gaye variables/secrets ko deploy par safe rakho
 keep_vars = true
+
+[vars]
+ADMIN_EMAILS = "riteshsayam2004@gmail.com"
+FIREBASE_PROJECT_ID = "cits-attendance"
+MAIL_FROM = "riteshsayam2004@gmail.com"
+SITE_URL = "https://ritesh04-ai.github.io/Cits-Attendance"
 
 [[d1_databases]]
 binding = "DB"
