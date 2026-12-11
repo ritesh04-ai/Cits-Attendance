@@ -313,6 +313,123 @@ async function verifyGoogleToken(env, idToken) {
   return { email: String(u.email).toLowerCase(), name: u.displayName || "", picture: u.photoUrl || "" };
 }
 
+
+
+/* ------------------------------------------------ session token (HMAC) */
+async function hmacHex(secret, msg) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(secret)),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(String(msg)));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function makeSession(env, email) {
+  const exp = Date.now() + 7 * 24 * 3600 * 1000;
+  const body = String(email).toLowerCase() + "|" + exp;
+  const sig = (await hmacHex(String(env.APP_TOKEN || "cits"), body)).slice(0, 32);
+  return btoa(body).replace(/=+$/, "") + "." + sig;
+}
+
+async function readSession(env, token) {
+  try {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 2) return null;
+    const body = atob(parts[0]);
+    const idx = body.lastIndexOf("|");
+    const email = body.slice(0, idx);
+    const exp = Number(body.slice(idx + 1));
+    if (!email || !exp || exp < Date.now()) return null;
+    const want = (await hmacHex(String(env.APP_TOKEN || "cits"), body)).slice(0, 32);
+    return safeEqual(want, parts[1]) ? email : null;
+  } catch (e) { return null; }
+}
+
+/* Firebase token ya session token - dono chalte hain */
+async function whoami(env, b) {
+  if (b && b.session) {
+    const e = await readSession(env, b.session);
+    if (e) return { email: e, name: "", picture: "" };
+  }
+  return await verifyGoogleToken(env, String((b && b.idToken) || ""));
+}
+
+/* ---------------------------------------------------- trainee dashboard */
+const SESSION_START = "2026-08-17";
+
+function isoWeekday(iso) {
+  const d = new Date(iso + "T00:00:00Z");
+  return d.getUTCDay(); /* 0 = Sunday */
+}
+function addDayIso(iso) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+async function traineeDashboard(env, t) {
+  const holidays = await allHolidays(env);
+  const holSet = new Set(holidays.map((h) => h.date));
+  const res = await env.DB.prepare(
+    "SELECT date, status, in_time, out_time, hours FROM attendance WHERE trainee_id = ? ORDER BY date"
+  ).bind(t.id).all();
+  const byDate = {};
+  for (const r of (res.results || [])) byDate[r.date] = r;
+
+  const today = todayIso();
+  const start = SESSION_START > today ? today : SESSION_START;
+
+  let present = 0, absent = 0, leave = 0, hours = 0;
+  const days = [];
+  let cur = start, guard = 0;
+  while (cur <= today && guard < 500) {
+    guard++;
+    const wd = isoWeekday(cur);
+    const isWeekend = (wd === 0 || wd === 6);
+    const isHoliday = holSet.has(cur);
+    const rec = byDate[cur];
+    let status;
+    if (isHoliday) status = "HOLIDAY";
+    else if (isWeekend) status = "WEEKEND";
+    else if (rec) status = String(rec.status || "PRESENT").toUpperCase();
+    else status = "ABSENT";
+
+    if (!isHoliday && !isWeekend) {
+      if (status === "PRESENT") present += 1;
+      else if (status === "HALF") present += 0.5;
+      else if (status === "LEAVE") leave += 1;
+      else absent += 1;
+    }
+    if (rec && rec.hours) hours += Number(rec.hours) || 0;
+
+    days.push({
+      date: cur, weekday: wd, status: status,
+      in: rec ? (rec.in_time || "") : "",
+      out: rec ? (rec.out_time || "") : ""
+    });
+    cur = addDayIso(cur);
+  }
+
+  const counted = present + absent + leave;
+  const percent = counted > 0 ? Math.round((present / counted) * 1000) / 10 : 0;
+  const totalLeave = Number(t.total_leave || 12);
+  const r1 = (n) => Math.round(n * 10) / 10;
+
+  return {
+    trainee: {
+      name: t.name || "", roll: t.roll || "", batch: t.batch || "",
+      email: t.email || "", mobile: t.mobile || ""
+    },
+    stats: {
+      present: r1(present), absent: r1(absent), leaveUsed: r1(leave),
+      leaveLeft: Math.max(0, r1(totalLeave - leave)), totalLeave: totalLeave,
+      hours: r1(hours), workingDays: r1(counted), percent: percent,
+      required: 80, ok: percent >= 80
+    },
+    days: days,
+    holidays: holidays
+  };
+}
+
 /* ------------------------------------------------------------ summary */
 
 async function buildSummary(env, month) {
@@ -390,7 +507,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-11-traineefix",
+      version: "2026-12-11-d1fix",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -500,17 +617,6 @@ async function handle(request, env) {
            pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
            passHash, salt).run();
 
-    /* trainee record banao - login ke baad apni attendance dikhe */
-    try {
-      await env.DB.prepare(
-        `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?)
-         ON CONFLICT(id) DO UPDATE SET name=excluded.name, roll=excluded.roll, batch=excluded.batch,
-           email=excluded.email, mobile=excluded.mobile, updated_at=excluded.updated_at`
-      ).bind("reg:" + String(pl.email || email).toLowerCase(), pl.name || "", pl.citsNo || "",
-             pl.trade || "", String(pl.email || email).toLowerCase(), pl.mobile || "", 12, 1, now).run();
-    } catch (e) {}
-
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
     return json({ ok: true, status: "approved", message: "Registration complete. You can sign in now." });
   }
@@ -562,16 +668,6 @@ async function handle(request, env) {
          status='approved', email_verified=1, mobile_verified=1, created_at=excluded.created_at`
     ).bind(pl.email || link.email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
            pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now).run();
-
-    try {
-      await env.DB.prepare(
-        `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?)
-         ON CONFLICT(id) DO UPDATE SET name=excluded.name, roll=excluded.roll, batch=excluded.batch,
-           email=excluded.email, mobile=excluded.mobile, updated_at=excluded.updated_at`
-      ).bind("reg:" + String(pl.email || link.email).toLowerCase(), pl.name || "", pl.citsNo || "",
-             pl.trade || "", String(pl.email || link.email).toLowerCase(), pl.mobile || "", 12, 1, now).run();
-    } catch (e) {}
 
     await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
@@ -628,10 +724,16 @@ async function handle(request, env) {
     const month = todayIso().slice(0, 7);
     const summary = await buildSummary(env, month);
     const mine = summary.rows.find((r) => (r.email || "").toLowerCase() === String(row.email).toLowerCase()) || null;
+    let dash = null;
+    try {
+      const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(String(row.email).toLowerCase()).first();
+      if (t) dash = await traineeDashboard(env, t);
+    } catch (e) {}
     return json({
       ok: true,
       user: { email: row.email, name: row.name, isAdmin: false },
-      summary, mine,
+      session: await makeSession(env, row.email),
+      summary, mine, dash,
       holidays: await allHolidays(env)
     });
   }
@@ -700,6 +802,46 @@ async function handle(request, env) {
       summary, mine,
       holidays: await allHolidays(env)
     });
+  }
+
+  if (method === "POST" && p === "/api/me") {
+    const b = await body();
+    let guser;
+    try { guser = await whoami(env, b); }
+    catch (e) { return json({ error: e.message }, 401); }
+    const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
+    if (!t) return json({ error: "No trainee record is linked to your account yet. Ask the admin." }, 404);
+    const d = await traineeDashboard(env, t);
+    return json(Object.assign({ ok: true }, d));
+  }
+
+  if (method === "POST" && p === "/api/my-attendance/save") {
+    const b = await body();
+    let guser;
+    try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
+    const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
+    if (!t) return json({ error: "No trainee record is linked to your account yet." }, 404);
+
+    const rows = Array.isArray(b.rows) ? b.rows.slice(0, 400) : [];
+    if (!rows.length) return json({ error: "No rows to save" }, 400);
+
+    const now = new Date().toISOString();
+    const stmts = [];
+    for (const r of rows) {
+      const date = String(r.date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const st = String(r.status || "PRESENT").toUpperCase();
+      const status = ["PRESENT", "ABSENT", "LEAVE", "HALF"].includes(st) ? st : "PRESENT";
+      stmts.push(env.DB.prepare(
+        `INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, source, updated_at)
+         VALUES (?,?,?,?,?,?,'trainee',?)
+         ON CONFLICT(id) DO UPDATE SET status=excluded.status, in_time=excluded.in_time,
+           out_time=excluded.out_time, source='trainee', updated_at=excluded.updated_at`
+      ).bind(t.id + "|" + date, t.id, date, String(r.in || ""), String(r.out || ""), status, now));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    const d = await traineeDashboard(env, t);
+    return json(Object.assign({ ok: true, saved: stmts.length }, d));
   }
 
   if (method === "POST" && p === "/api/web-attendance") {
