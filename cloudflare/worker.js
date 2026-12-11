@@ -525,7 +525,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-12-schedule",
+      version: "2026-12-12-fix2",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -744,7 +744,18 @@ async function handle(request, env) {
     const mine = summary.rows.find((r) => (r.email || "").toLowerCase() === String(row.email).toLowerCase()) || null;
     let dash = null;
     try {
-      const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(String(row.email).toLowerCase()).first();
+      const mail = String(row.email).toLowerCase();
+      let t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(mail).first();
+      if (!t) {
+        /* purane registration ke liye trainee record khud banao */
+        await env.DB.prepare(
+          `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(id) DO NOTHING`
+        ).bind("reg:" + mail, row.name || "", row.cits_no || "", row.trade || "", mail,
+               row.mobile || "", SESSION_ALLOWED_LEAVE, 1, new Date().toISOString()).run();
+        t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(mail).first();
+      }
       if (t) dash = await traineeDashboard(env, t);
     } catch (e) {}
     return json({
