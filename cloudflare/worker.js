@@ -62,6 +62,45 @@ function tokenOk(given, expected) {
   return diff === 0;
 }
 
+/* timing-safe string compare - hash aur token dono ke liye */
+function safeEqual(a, b) {
+  const x = String(a || "");
+  const y = String(b || "");
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+/* ---------- brute force protection (per account, D1 backed) ---------- */
+const BF_MAX = 5;                 /* 5 galat password */
+const BF_WINDOW_MS = 15 * 60 * 1000;  /* 15 minute lock */
+
+async function bfState(env, ident) {
+  try {
+    const r = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("bf:" + ident).first();
+    if (!r || !r.value) return { n: 0, until: 0 };
+    const d = JSON.parse(r.value);
+    return { n: Number(d.n) || 0, until: Number(d.until) || 0 };
+  } catch (e) { return { n: 0, until: 0 }; }
+}
+
+async function bfFail(env, ident) {
+  const st = await bfState(env, ident);
+  const n = st.n + 1;
+  const locked = n >= BF_MAX;
+  const val = JSON.stringify({ n: locked ? 0 : n, until: locked ? Date.now() + BF_WINDOW_MS : 0 });
+  try {
+    await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind("bf:" + ident, val).run();
+  } catch (e) {}
+  return { locked };
+}
+
+async function bfClear(env, ident) {
+  try { await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("bf:" + ident).run(); } catch (e) {}
+}
+
 function adminEmails(env) {
   return String(env.ADMIN_EMAILS || "")
     .split(",")
@@ -186,9 +225,9 @@ async function checkPassword(password, saltHex, stored) {
   if (st.startsWith("pbkdf2$")) {
     const parts = st.split("$");
     const iter = Number(parts[1]) || PBKDF2_ITER;
-    return (await pbkdf2Hex(password, saltHex, iter)) === parts[2];
+    return safeEqual(await pbkdf2Hex(password, saltHex, iter), parts[2]);
   }
-  return (await sha256Hex(saltHex + ":" + password)) === st;
+  return safeEqual(await sha256Hex(saltHex + ":" + password), st);
 }
 
 /* simple rate limit - per IP, per isolate */
@@ -526,13 +565,26 @@ async function handle(request, env) {
     const password = String(b.password || "");
     if (!ident || !password) return json({ error: "Enter your email / mobile and password" }, 400);
 
+    /* brute force: account lock check */
+    const bf = await bfState(env, ident);
+    if (bf.until && bf.until > Date.now()) {
+      const mins = Math.max(1, Math.ceil((bf.until - Date.now()) / 60000));
+      return json({ error: "Too many wrong passwords. Try again in " + mins + " minute(s)." }, 429);
+    }
+
     const row = await env.DB.prepare(
       "SELECT * FROM registrations WHERE lower(email) = ? OR mobile = ?"
     ).bind(ident, phone).first();
     if (!row || !row.pass_hash) return json({ error: "No password account found for this email or mobile" }, 404);
 
     const okPass = await checkPassword(password, String(row.pass_salt || ""), row.pass_hash);
-    if (!okPass) return json({ error: "Incorrect password" }, 401);
+    if (!okPass) {
+      const r2 = await bfFail(env, ident);
+      if (r2.locked) return json({ error: "Too many wrong passwords. Account locked for 15 minutes." }, 429);
+      const left = BF_MAX - (await bfState(env, ident)).n;
+      return json({ error: "Incorrect password. " + Math.max(0, left) + " attempt(s) left." }, 401);
+    }
+    await bfClear(env, ident);
     if (row.pass_hash && !String(row.pass_hash).startsWith("pbkdf2$")) {
       try {
         const up = await makePasswordHash(password, String(row.pass_salt || ""));
