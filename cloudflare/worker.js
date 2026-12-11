@@ -449,7 +449,7 @@ async function handle(request, env) {
     await env.DB.prepare(
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
-        status, email_verified, mobile_verified, via, created_at)
+        status, email_verified, mobile_verified, via, created_at, pass_hash, pass_salt)
        VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'web',?,?,?)
        ON CONFLICT(email) DO UPDATE SET
          name=excluded.name, address=excluded.address, cits_no=excluded.cits_no, mobile=excluded.mobile,
