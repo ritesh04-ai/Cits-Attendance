@@ -355,6 +355,10 @@ async function whoami(env, b) {
 
 /* ---------------------------------------------------- trainee dashboard */
 const SESSION_START = "2026-08-17";
+const SESSION_END = "2027-05-31";          /* tentative, schedule ke hisaab se */
+const SESSION_WORKING_DAYS = 191;          /* Mon-Fri minus 15 holidays */
+const SESSION_REQUIRED_PRESENT = 153;      /* 80% of 191 */
+const SESSION_ALLOWED_LEAVE = 38;          /* 20% of 191 */
 
 function isoWeekday(iso) {
   const d = new Date(iso + "T00:00:00Z");
@@ -411,8 +415,15 @@ async function traineeDashboard(env, t) {
 
   const counted = present + absent + leave;
   const percent = counted > 0 ? Math.round((present / counted) * 1000) / 10 : 0;
-  const totalLeave = Number(t.total_leave || 12);
+  const totalLeave = Number(t.total_leave || SESSION_ALLOWED_LEAVE);
   const r1 = (n) => Math.round(n * 10) / 10;
+
+  /* 80% banaye rakhte hue kitni aur chutti le sakte hain */
+  const leaveLeftRaw = Math.max(0, totalLeave - leave);
+  let safeByPct = 0;
+  if (present > 0) safeByPct = Math.floor((present / 0.8) - counted);
+  if (safeByPct < 0) safeByPct = 0;
+  const safeLeaves = Math.min(Math.floor(leaveLeftRaw), safeByPct);
 
   return {
     trainee: {
@@ -423,7 +434,14 @@ async function traineeDashboard(env, t) {
       present: r1(present), absent: r1(absent), leaveUsed: r1(leave),
       leaveLeft: Math.max(0, r1(totalLeave - leave)), totalLeave: totalLeave,
       hours: r1(hours), workingDays: r1(counted), percent: percent,
-      required: 80, ok: percent >= 80
+      required: 80, ok: percent >= 80,
+      safeLeaves: safeLeaves, safeByPct: safeByPct
+    },
+    session: {
+      start: SESSION_START, end: SESSION_END,
+      workingDays: SESSION_WORKING_DAYS,
+      requiredPresent: SESSION_REQUIRED_PRESENT,
+      allowedLeave: SESSION_ALLOWED_LEAVE
     },
     days: days,
     holidays: holidays
@@ -507,7 +525,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-11-d1fix",
+      version: "2026-12-12-schedule",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
