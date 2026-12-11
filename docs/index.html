@@ -346,7 +346,7 @@
     top:4px;font-size:12px;font-weight:700;color:#0F4C81;
   }
   .btn-submit{
-    width:100%;height:48px;margin-top:24px;border:1px solid rgba(255,153,51,.6);border-radius:12px;
+    flex:0 0 auto;width:100%;height:48px;margin-top:24px;border:1px solid rgba(255,153,51,.6);border-radius:12px;
     background:linear-gradient(135deg,#0B2B4A,#0F4C81 60%,#175C97);
     color:#FDE3B8;font-family:inherit;font-size:15px;font-weight:700;letter-spacing:.05em;
     cursor:pointer;transition:transform .2s ease,border-color .2s ease;
@@ -526,6 +526,8 @@
 
     .form-title{font-size:26px}
     .form-sub{font-size:12.5px}
+    .form-box > *{flex-shrink:0}
+    .btn-submit{flex:0 0 auto}
     .reg-scroll{max-height:calc(100vh - 360px);overflow-y:auto}
     .otp-boxes input{width:38px;height:46px;font-size:17px}
   }
