@@ -45,13 +45,17 @@ wrangler secret put SITE_URL
 
 | Secret | Value |
 |---|---|
-| APP_TOKEN | cits-secret-2026-xyz |
-| ADMIN_EMAILS | riteshsayam2004@gmail.com |
-| FIREBASE_API_KEY | AIzaSyCWqCSE-dRQBGjgGFMhKhnkzhZAvEl9t1w |
+| APP_TOKEN | apna strong admin token (dashboard me yahi daalna) |
+| ADMIN_EMAILS | admin ka email, comma se alag |
+| FIREBASE_API_KEY | Firebase console -> Project settings -> Web app -> apiKey |
 | FIREBASE_PROJECT_ID | cits-attendance |
-| BREVO_API_KEY | Brevo -> SMTP & API -> API Keys -> v3 key |
+| BREVO_API_KEY | Brevo -> SMTP & API -> API Keys -> v3 key (`xkeysib-...`) |
 | MAIL_FROM | Brevo me verified sender email |
 | SITE_URL | https://ritesh04-ai.github.io/Cits-Attendance |
+
+> Note: `FIREBASE_API_KEY` Firebase ki public client key hai (secret nahi).
+> Isliye yahan asli value nahi likhi — Cloudflare dashboard me daalo.
+> `APP_TOKEN` aur `BREVO_API_KEY` ko sirf Cloudflare secret me rakho, repo me kabhi nahi.
 
 ## 5. Deploy
 
