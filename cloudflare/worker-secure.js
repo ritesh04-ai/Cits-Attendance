@@ -1,0 +1,993 @@
+/**
+ * CITS Attendance - Cloudflare Worker + D1 (normalized schema)
+ * Tables: trainees, attendance, registrations, holidays, users, otp, links
+ */
+
+const IST = "Asia/Kolkata";
+
+const DEFAULT_HOLIDAYS = [
+  { date: "2026-08-26", name: "Id-e-Milad" },
+  { date: "2026-09-04", name: "Janmashtami" },
+  { date: "2026-09-14", name: "Ganesh Chaturthi" },
+  { date: "2026-10-02", name: "Mahatma Gandhi Jayanti" },
+  { date: "2026-10-20", name: "Dussehra (Vijayadashami)" },
+  { date: "2026-11-08", name: "Diwali (Deepavali)" },
+  { date: "2026-11-24", name: "Guru Nanak Jayanti" },
+  { date: "2026-12-25", name: "Christmas Day" },
+  { date: "2027-01-26", name: "Republic Day" },
+  { date: "2027-03-10", name: "Id-ul-Fitr (Ramzan Id)" },
+  { date: "2027-03-23", name: "Holi" },
+  { date: "2027-03-26", name: "Good Friday" },
+  { date: "2027-04-15", name: "Ram Navami" },
+  { date: "2027-04-19", name: "Mahavir Jayanti" },
+  { date: "2027-05-17", name: "Id-ul-Zuha (Bakri Id)" },
+  { date: "2027-05-20", name: "Buddha Purnima" },
+  { date: "2027-06-16", name: "Muharram" }
+];
+
+function todayIso() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: IST });
+}
+
+let SITE_ORIGIN = "https://ritesh04-ai.github.io";
+
+function corsHeaders() {
+  return {
+    "Access-Control-Allow-Origin": SITE_ORIGIN,
+    "Vary": "Origin",
+    "Access-Control-Allow-Headers": "Content-Type, X-Auth-Token, Authorization",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS"
+  };
+}
+
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: Object.assign({ "Content-Type": "application/json" }, corsHeaders())
+  });
+}
+
+function html(body) {
+  return new Response(body, {
+    headers: Object.assign({ "Content-Type": "text/html; charset=utf-8" }, corsHeaders())
+  });
+}
+
+function tokenOk(given, expected) {
+  const a = String(given || "");
+  const b = String(expected || "");
+  if (!b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function adminEmails(env) {
+  return String(env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function isWorkingDay(dateIso, holidaySet) {
+  const d = new Date(dateIso + "T00:00:00+05:30");
+  const dow = d.getDay();
+  if (dow === 0 || dow === 6) return false;
+  return !holidaySet.has(dateIso);
+}
+
+function countWorkingDays(fromIso, toIso, holidaySet) {
+  let n = 0;
+  let cur = new Date(fromIso + "T00:00:00+05:30");
+  const end = new Date(toIso + "T00:00:00+05:30");
+  let guard = 0;
+  while (cur <= end && guard++ < 400) {
+    const iso = cur.toLocaleDateString("en-CA", { timeZone: IST });
+    if (isWorkingDay(iso, holidaySet)) n++;
+    cur = new Date(cur.getTime() + 86400000);
+  }
+  return n;
+}
+
+/* ------------------------------------------------------------ db helpers */
+
+async function allHolidays(env) {
+  const r = await env.DB.prepare("SELECT date, name FROM holidays ORDER BY date").all();
+  return r.results || [];
+}
+
+async function ensureHolidays(env) {
+  const row = await env.DB.prepare("SELECT COUNT(*) AS c FROM holidays").first();
+  if (row && row.c > 0) return;
+  const stmts = DEFAULT_HOLIDAYS.map((h) =>
+    env.DB.prepare("INSERT OR IGNORE INTO holidays (date, name) VALUES (?, ?)").bind(h.date, h.name)
+  );
+  if (stmts.length) await env.DB.batch(stmts);
+}
+
+async function getRegistration(env, email, mobile) {
+  const byEmail = await env.DB.prepare("SELECT * FROM registrations WHERE email = ?").bind(email).first();
+  if (byEmail) return byEmail;
+  if (mobile && mobile.length === 10) {
+    return await env.DB.prepare("SELECT * FROM registrations WHERE mobile = ?").bind(mobile).first();
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------ email */
+
+async function sendMail(env, to, subject, text, htmlBody) {
+  const key = env.BREVO_API_KEY;
+  if (!key) throw new Error("Email is not configured (BREVO_API_KEY)");
+  const body = {
+    sender: { name: env.MAIL_NAME || "CITS Attendance", email: env.MAIL_FROM || "no-reply@cits.local" },
+    to: [{ email: to }],
+    subject: subject,
+    textContent: text
+  };
+  if (htmlBody) body.htmlContent = htmlBody;
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": key, "Content-Type": "application/json", accept: "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!r.ok) {
+    let d = {};
+    try { d = await r.json(); } catch (e) {}
+    throw new Error("Email failed: " + (d.message || ("HTTP " + r.status)));
+  }
+}
+
+/* ------------------------------------------------------------ token verification */
+
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function randomHex(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function validPassword(pw) {
+  const p = String(pw || "");
+  return p.length >= 8 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p);
+}
+
+
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return out;
+}
+
+const PBKDF2_ITER = 10000;
+
+async function pbkdf2Hex(password, saltHex, iterations) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: hexToBytes(saltHex), iterations: iterations, hash: "SHA-256" },
+    key, 256
+  );
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function makePasswordHash(password, saltHex) {
+  const h = await pbkdf2Hex(password, saltHex, PBKDF2_ITER);
+  return "pbkdf2$" + PBKDF2_ITER + "$" + h;
+}
+
+/* purane sha256 hash bhi chalte hain, login par apne aap upgrade ho jate hain */
+async function checkPassword(password, saltHex, stored) {
+  if (!stored) return false;
+  const st = String(stored);
+  if (st.startsWith("pbkdf2$")) {
+    const parts = st.split("$");
+    const iter = Number(parts[1]) || PBKDF2_ITER;
+    return (await pbkdf2Hex(password, saltHex, iter)) === parts[2];
+  }
+  return (await sha256Hex(saltHex + ":" + password)) === st;
+}
+
+/* simple rate limit - per IP, per isolate */
+const RL = new Map();
+function tooMany(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (RL.get(key) || []).filter((t) => now - t < windowMs);
+  arr.push(now);
+  RL.set(key, arr);
+  return arr.length > max;
+}
+
+function b64urlToBytes(str) {
+  const b64 = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+  const bin = atob(pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64urlToStr(str) {
+  return new TextDecoder().decode(b64urlToBytes(str));
+}
+
+let JWKS_CACHE = { keys: null, at: 0 };
+
+async function googleKeys() {
+  const now = Date.now();
+  if (JWKS_CACHE.keys && now - JWKS_CACHE.at < 3600 * 1000) return JWKS_CACHE.keys;
+  const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+  if (!r.ok) throw new Error("Could not load Google signing keys");
+  const d = await r.json();
+  JWKS_CACHE = { keys: d.keys || [], at: now };
+  return JWKS_CACHE.keys;
+}
+
+/* Firebase ID token ko Google ke public keys se verify karta hai - API key ki zaroorat nahi */
+async function firebaseLookup(env, idToken) {
+  const projectId = env.FIREBASE_PROJECT_ID || "cits-attendance";
+  const token = String(idToken || "");
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("Invalid sign-in token");
+
+  const header = JSON.parse(b64urlToStr(parts[0]));
+  const payload = JSON.parse(b64urlToStr(parts[1]));
+
+  if (payload.aud !== projectId) throw new Error("Token does not belong to this project");
+  if (payload.iss !== "https://securetoken.google.com/" + projectId) throw new Error("Invalid token issuer");
+  const now = Math.floor(Date.now() / 1000);
+  if (!payload.exp || payload.exp < now) throw new Error("Sign-in token expired. Please try again.");
+  if (!payload.sub && !payload.user_id) throw new Error("Invalid token subject");
+
+  const keys = await googleKeys();
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) throw new Error("Signing key not found for this token");
+
+  const key = await crypto.subtle.importKey(
+    "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]
+  );
+  const data = new TextEncoder().encode(parts[0] + "." + parts[1]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlToBytes(parts[2]), data);
+  if (!ok) throw new Error("Token signature is not valid");
+
+  return {
+    phoneNumber: payload.phone_number || "",
+    email: payload.email || "",
+    localId: payload.user_id || payload.sub || ""
+  };
+}
+
+async function verifyMobileToken(env, idToken, mobile) {
+  const u = await firebaseLookup(env, idToken);
+  if (!u.phoneNumber) throw new Error("Mobile verification failed: no phone number");
+  const verified = String(u.phoneNumber).replace(/[^0-9]/g, "").slice(-10);
+  if (verified !== mobile) throw new Error("This mobile number was not verified");
+  return verified;
+}
+
+async function verifyGoogleToken(env, idToken) {
+  const u = await firebaseLookup(env, idToken);
+  if (!u.email) throw new Error("Google account has no email");
+  if (u.emailVerified === false) throw new Error("Google email is not verified");
+  return { email: String(u.email).toLowerCase(), name: u.displayName || "", picture: u.photoUrl || "" };
+}
+
+/* ------------------------------------------------------------ summary */
+
+async function buildSummary(env, month) {
+  const holidays = await allHolidays(env);
+  const holidaySet = new Set(holidays.map((h) => h.date));
+  const daysInMonth = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+  const lastIso = month + "-" + String(daysInMonth).padStart(2, "0");
+  const today = todayIso();
+  const endIso = lastIso > today ? today : lastIso;
+  const totalWorking = month + "-01" > today ? 0 : countWorkingDays(month + "-01", endIso, holidaySet);
+
+  const tr = await env.DB.prepare("SELECT * FROM trainees WHERE active = 1 ORDER BY name").all();
+  const at = await env.DB.prepare(
+    "SELECT trainee_id, date, in_time, out_time, status, leave_days FROM attendance WHERE date BETWEEN ? AND ?"
+  ).bind(month + "-01", month + "-31").all();
+
+  const byTrainee = {};
+  for (const r of at.results || []) {
+    (byTrainee[r.trainee_id] = byTrainee[r.trainee_id] || []).push(r);
+  }
+
+  const rows = (tr.results || []).map((t) => {
+    const recs = byTrainee[t.id] || [];
+    let present = 0, half = 0, late = 0, leaveUsed = 0;
+    let inSum = 0, inCount = 0, outSum = 0, outCount = 0, hours = 0;
+    for (const r of recs) {
+      if (r.status === "PRESENT") present++;
+      else if (r.status === "HALF_DAY") { half++; present++; }
+      else if (r.status === "LEAVE") leaveUsed += Number(r.leave_days || 1);
+      if (r.in_time) {
+        const m1 = Number(r.in_time.slice(0, 2)) * 60 + Number(r.in_time.slice(3, 5));
+        if (r.in_time > "09:15") late++;
+        inSum += m1; inCount++;
+        if (r.out_time) {
+          const m2 = Number(r.out_time.slice(0, 2)) * 60 + Number(r.out_time.slice(3, 5));
+          outSum += m2; outCount++;
+          hours += Math.max(0, (m2 - m1) / 60);
+        }
+      }
+    }
+    const absent = Math.max(0, totalWorking - present - Math.floor(leaveUsed));
+    const total = Number(t.total_leave || 12);
+    return {
+      id: t.id, name: t.name, roll: t.roll || "", email: t.email || "", mobile: t.mobile || "",
+      present, absent, half, late,
+      leaveUsed: Math.round(leaveUsed * 10) / 10,
+      leaveLeft: Math.round((total - leaveUsed) * 10) / 10,
+      avgIn: inCount ? Math.round(inSum / inCount) : null,
+      avgOut: outCount ? Math.round(outSum / outCount) : null,
+      hours: Math.round(hours * 10) / 10
+    };
+  });
+
+  return { month, workingDays: totalWorking, rows };
+}
+
+/* ------------------------------------------------------------ routes */
+
+async function handle(request, env) {
+  if (env.SITE_URL) SITE_ORIGIN = String(env.SITE_URL).replace(/\/$/, "");
+  const url = new URL(request.url);
+  const p = url.pathname.replace(/\/+$/, "") || "/";
+  const method = request.method;
+
+  if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
+
+  const body = async () => {
+    try { return await request.json(); } catch (e) { return {}; }
+  };
+
+  /* ---------------- public ---------------- */
+
+  if (method === "GET" && p === "/api/holidays") {
+    await ensureHolidays(env);
+    return json({ holidays: await allHolidays(env) });
+  }
+
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+
+  if (method === "POST" && p === "/api/register") {
+    if (tooMany("reg:" + ip, 8, 10 * 60 * 1000)) return json({ error: "Too many attempts. Please try again in a few minutes." }, 429);
+    const b = await body();
+    const name = String(b.name || "").trim();
+    const address = String(b.address || "").trim();
+    const citsNo = String(b.citsRegNo || "").trim();
+    const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+    const email = String(b.email || "").trim().toLowerCase();
+    const trade = String(b.trade || "").trim();
+    const gender = String(b.gender || "").trim();
+    const institute = String(b.institute || "").trim();
+    const instituteCity = String(b.instituteAddress || "").trim();
+
+    if (name.length < 3) return json({ error: "Enter the full name" }, 400);
+    if (address.length < 5) return json({ error: "Enter the address" }, 400);
+    if (!/^[A-Za-z0-9][A-Za-z0-9\/\-]{3,29}$/.test(citsNo)) return json({ error: "CITS registration number is not valid" }, 400);
+    if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "Email is not valid" }, 400);
+    if (!trade) return json({ error: "Select a trade" }, 400);
+    if (!gender) return json({ error: "Select gender" }, 400);
+    if (!institute) return json({ error: "Select your NSTI / institute" }, 400);
+
+    const password = String(b.password || "");
+    if (!validPassword(password)) {
+      return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
+    }
+
+    try {
+      await verifyMobileToken(env, String(b.idToken || ""), mobile);
+    } catch (e) {
+      return json({ error: e.message }, 400);
+    }
+
+    const dupEmail = await env.DB.prepare("SELECT email FROM registrations WHERE email = ?").bind(email).first();
+    if (dupEmail) return json({ error: "This email is already registered" }, 409);
+    const dupMobile = await env.DB.prepare("SELECT email FROM registrations WHERE mobile = ?").bind(mobile).first();
+    if (dupMobile) return json({ error: "This mobile number is already registered" }, 409);
+
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity, password });
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
+    ).bind(email, otp, Date.now() + 10 * 60 * 1000, payload).run();
+
+    try {
+      await sendMail(env, email, "CITS Attendance - email verification OTP",
+        "Your verification OTP: " + otp + "\n\nIt is valid for 10 minutes.");
+    } catch (e) {
+      await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
+      return json({ error: e.message }, 400);
+    }
+    return json({ ok: true, message: "OTP sent to " + email });
+  }
+
+  if (method === "POST" && p === "/api/register/verify-email") {
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    const otp = String(b.otp || "").trim();
+    const row = await env.DB.prepare("SELECT * FROM otp WHERE email = ?").bind(email).first();
+    if (!row) return json({ error: "Send the OTP first" }, 400);
+    if (Date.now() > Number(row.expires_at)) {
+      await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
+      return json({ error: "OTP expired. Send it again." }, 400);
+    }
+    if (String(row.otp) !== otp) return json({ error: "Incorrect OTP" }, 400);
+
+    let pl = {};
+    try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
+    const now = new Date().toISOString();
+    const salt = randomHex(16);
+    const passHash = await makePasswordHash(String(pl.password || ""), salt);
+    await env.DB.prepare(
+      `INSERT INTO registrations
+       (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
+        status, email_verified, mobile_verified, via, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'web',?,?,?)
+       ON CONFLICT(email) DO UPDATE SET
+         name=excluded.name, address=excluded.address, cits_no=excluded.cits_no, mobile=excluded.mobile,
+         trade=excluded.trade, gender=excluded.gender, institute=excluded.institute,
+         institute_city=excluded.institute_city, status='approved',
+         email_verified=1, mobile_verified=1, created_at=excluded.created_at,
+         pass_hash=excluded.pass_hash, pass_salt=excluded.pass_salt`
+    ).bind(pl.email || email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
+           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
+           passHash, salt).run();
+
+    await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
+    return json({ ok: true, status: "approved", message: "Registration complete. You can sign in now." });
+  }
+
+  if (method === "POST" && p === "/api/register/send-link") {
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    const row = await env.DB.prepare("SELECT email FROM otp WHERE email = ?").bind(email).first();
+    if (!row) return json({ error: "Submit the registration form first" }, 400);
+
+    const token = crypto.randomUUID().replace(/-/g, "");
+    await env.DB.prepare("INSERT INTO links (token, email, expires_at) VALUES (?, ?, ?)")
+      .bind(token, email, Date.now() + 30 * 60 * 1000).run();
+
+    const site = String(env.SITE_URL || "https://ritesh04-ai.github.io/Cits-Attendance").replace(/\/$/, "");
+    const link = site + "/?verify=" + token;
+    try {
+      await sendMail(env, email, "CITS Attendance - email verification link",
+        "Open this link to verify your registration:\n\n" + link + "\n\nValid for 30 minutes.",
+        "<p>Click the button below to verify your registration:</p><p><a href=\"" + link +
+        "\" style=\"background:#0F4C81;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none\">Verify email</a></p><p>This link is valid for 30 minutes.</p>");
+    } catch (e) {
+      return json({ error: e.message }, 400);
+    }
+    return json({ ok: true, message: "Verification link sent to " + email });
+  }
+
+  if (method === "POST" && p === "/api/register/verify-link") {
+    const b = await body();
+    const token = String(b.token || "").trim();
+    const link = await env.DB.prepare("SELECT * FROM links WHERE token = ?").bind(token).first();
+    if (!link) return json({ error: "This link is invalid or already used" }, 400);
+    if (Date.now() > Number(link.expires_at)) {
+      await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
+      return json({ error: "This link has expired" }, 400);
+    }
+    const row = await env.DB.prepare("SELECT * FROM otp WHERE email = ?").bind(link.email).first();
+    if (!row) return json({ error: "Registration data not found. Fill the form again." }, 400);
+
+    let pl = {};
+    try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO registrations
+       (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
+        status, email_verified, mobile_verified, via, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'link',?)
+       ON CONFLICT(email) DO UPDATE SET
+         status='approved', email_verified=1, mobile_verified=1, created_at=excluded.created_at`
+    ).bind(pl.email || link.email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
+           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now).run();
+
+    await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
+    await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
+    return json({ ok: true, status: "approved", message: "Email verified. You can sign in now." });
+  }
+
+  if (method === "POST" && p === "/api/password-login") {
+    if (tooMany("login:" + ip, 12, 10 * 60 * 1000)) return json({ error: "Too many sign-in attempts. Try again later." }, 429);
+    const b = await body();
+    const ident = String(b.id || "").trim().toLowerCase();
+    const phone = ident.replace(/[^0-9]/g, "").slice(-10);
+    const password = String(b.password || "");
+    if (!ident || !password) return json({ error: "Enter your email / mobile and password" }, 400);
+
+    const row = await env.DB.prepare(
+      "SELECT * FROM registrations WHERE lower(email) = ? OR mobile = ?"
+    ).bind(ident, phone).first();
+    if (!row || !row.pass_hash) return json({ error: "No password account found for this email or mobile" }, 404);
+
+    const okPass = await checkPassword(password, String(row.pass_salt || ""), row.pass_hash);
+    if (!okPass) return json({ error: "Incorrect password" }, 401);
+    if (row.pass_hash && !String(row.pass_hash).startsWith("pbkdf2$")) {
+      try {
+        const up = await makePasswordHash(password, String(row.pass_salt || ""));
+        await env.DB.prepare("UPDATE registrations SET pass_hash = ? WHERE email = ?").bind(up, row.email).run();
+      } catch (e) {}
+    }
+    if (row.status !== "approved") {
+      return json({
+        error: row.status === "rejected"
+          ? "Your registration was rejected. Please contact the admin."
+          : "Your registration is waiting for admin approval."
+      }, 403);
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO users (email, name, is_admin, last_seen) VALUES (?,?,?,?)
+       ON CONFLICT(email) DO UPDATE SET last_seen = excluded.last_seen`
+    ).bind(row.email, row.name || "", 0, new Date().toISOString()).run();
+
+    const month = todayIso().slice(0, 7);
+    const summary = await buildSummary(env, month);
+    const mine = summary.rows.find((r) => (r.email || "").toLowerCase() === String(row.email).toLowerCase()) || null;
+    return json({
+      ok: true,
+      user: { email: row.email, name: row.name, isAdmin: false },
+      summary, mine,
+      holidays: await allHolidays(env)
+    });
+  }
+
+  if (method === "POST" && p === "/api/password-reset") {
+    if (tooMany("reset:" + ip, 8, 15 * 60 * 1000)) return json({ error: "Too many reset attempts. Try again later." }, 429);
+    const b = await body();
+    const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+    const password = String(b.password || "");
+    if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+    if (!validPassword(password)) {
+      return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
+    }
+    try {
+      await verifyMobileToken(env, String(b.idToken || ""), mobile);
+    } catch (e) {
+      return json({ error: e.message }, 401);
+    }
+    const row = await env.DB.prepare("SELECT email FROM registrations WHERE mobile = ?").bind(mobile).first();
+    if (!row) return json({ error: "No account found for this mobile number" }, 404);
+
+    const salt = randomHex(16);
+    const passHash = await makePasswordHash(password, salt);
+    await env.DB.prepare("UPDATE registrations SET pass_hash = ?, pass_salt = ? WHERE mobile = ?")
+      .bind(passHash, salt, mobile).run();
+    return json({ ok: true, message: "Password updated. You can sign in now." });
+  }
+
+  if (method === "POST" && p === "/api/web-login") {
+    const b = await body();
+    let guser;
+    try {
+      guser = await verifyGoogleToken(env, String(b.idToken || ""));
+    } catch (e) {
+      return json({ error: e.message }, 401);
+    }
+    const admins = adminEmails(env);
+    const isAdmin = admins.includes(guser.email);
+
+    if (!isAdmin) {
+      const ident = guser.email.toLowerCase();
+      const phone = ident.replace(/[^0-9]/g, "").slice(-10);
+      const reg = await getRegistration(env, ident, phone);
+      if (!reg) return json({ error: "Please register first on the website." }, 403);
+      if (reg.status !== "approved") {
+        return json({
+          error: reg.status === "rejected"
+            ? "Your registration was rejected. Please contact the admin."
+            : "Your registration is waiting for admin approval."
+        }, 403);
+      }
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO users (email, name, photo_url, is_admin, last_seen) VALUES (?,?,?,?,?)
+       ON CONFLICT(email) DO UPDATE SET name=excluded.name, photo_url=excluded.photo_url,
+         is_admin=excluded.is_admin, last_seen=excluded.last_seen`
+    ).bind(guser.email, guser.name, guser.picture, isAdmin ? 1 : 0, new Date().toISOString()).run();
+
+    const month = todayIso().slice(0, 7);
+    const summary = await buildSummary(env, month);
+    const mine = isAdmin ? null : summary.rows.find((r) => (r.email || "").toLowerCase() === guser.email) || null;
+    return json({
+      ok: true,
+      user: { email: guser.email, name: guser.name, isAdmin },
+      summary, mine,
+      holidays: await allHolidays(env)
+    });
+  }
+
+  if (method === "POST" && p === "/api/web-attendance") {
+    const b = await body();
+    let guser;
+    try {
+      guser = await verifyGoogleToken(env, String(b.idToken || ""));
+    } catch (e) {
+      return json({ error: e.message }, 401);
+    }
+    const isAdmin = adminEmails(env).includes(guser.email);
+    const month = String(b.month || todayIso().slice(0, 7));
+    const summary = await buildSummary(env, month);
+
+    if (isAdmin) return json({ ok: true, summary, holidays: await allHolidays(env) });
+    const t = await env.DB.prepare("SELECT id FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
+    if (!t) return json({ error: "No trainee record linked to this email" }, 404);
+    return json({
+      ok: true,
+      summary: Object.assign({}, summary, { rows: summary.rows.filter((r) => r.id === t.id) }),
+      holidays: await allHolidays(env)
+    });
+  }
+
+  /* ---------------- admin ---------------- */
+
+  if (!tokenOk(request.headers.get("x-auth-token"), env.APP_TOKEN)) {
+    return json({ error: "unauthorized" }, 401);
+  }
+
+  if (method === "GET" && p === "/api/registrations") {
+    const r = await env.DB.prepare(
+      "SELECT email, name, cits_no, mobile, trade, gender, institute, institute_city, status, via, created_at FROM registrations ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, created_at DESC"
+    ).all();
+    return json({
+      registrations: (r.results || []).map((x) => ({
+        email: x.email, name: x.name, citsRegNo: x.cits_no, mobile: x.mobile, trade: x.trade,
+        gender: x.gender, institute: x.institute, instituteAddress: x.institute_city,
+        status: x.status, via: x.via, createdAt: x.created_at
+      }))
+    });
+  }
+
+  if (method === "POST" && p === "/api/registrations/approve") {
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    const action = b.action === "reject" ? "rejected" : "approved";
+    const r = await env.DB.prepare("UPDATE registrations SET status = ?, reviewed_at = ? WHERE email = ?")
+      .bind(action, new Date().toISOString(), email).run();
+    if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
+    return json({ ok: true, status: action });
+  }
+
+  if (method === "POST" && p === "/api/registrations/delete") {
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    if (!email) return json({ error: "Email is required" }, 400);
+    const r = await env.DB.prepare("DELETE FROM registrations WHERE email = ?").bind(email).run();
+    if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
+    return json({ ok: true, deleted: email });
+  }
+
+  if (method === "POST" && p === "/api/registrations/create") {
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
+    const name = String(b.name || "").trim();
+    if (!name) return json({ error: "Enter the name" }, 400);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "Email is not valid" }, 400);
+    if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+
+    await env.DB.prepare(
+      `INSERT INTO registrations
+       (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
+        status, email_verified, mobile_verified, via, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,0,'admin',?)
+       ON CONFLICT(email) DO UPDATE SET
+         name=excluded.name, address=excluded.address, cits_no=excluded.cits_no, mobile=excluded.mobile,
+         trade=excluded.trade, gender=excluded.gender, institute=excluded.institute,
+         institute_city=excluded.institute_city, status='approved', via='admin'`
+    ).bind(email, name, String(b.address || "").trim(), String(b.citsRegNo || "").trim(), mobile,
+           String(b.trade || "").trim(), String(b.gender || "").trim(),
+           String(b.institute || "").trim(), String(b.instituteAddress || "").trim(),
+           new Date().toISOString()).run();
+
+    return json({ ok: true, status: "approved" });
+  }
+
+  if (method === "POST" && p === "/api/sync") {
+    const b = await body();
+    const now = new Date().toISOString();
+    const stmts = [];
+
+    for (const t of b.trainees || []) {
+      if (!t || !t.id) continue;
+      stmts.push(env.DB.prepare(
+        `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, roll=excluded.roll, batch=excluded.batch,
+           email=excluded.email, mobile=excluded.mobile, total_leave=excluded.total_leave,
+           active=excluded.active, updated_at=excluded.updated_at`
+      ).bind(t.id, t.name || "", t.roll || "", t.batch || "", t.email || "", t.mobile || "",
+             Number(t.totalLeaveDays || 12), t.active === false ? 0 : 1, now));
+    }
+
+    for (const r of b.attendance || []) {
+      if (!r || !r.id) continue;
+      stmts.push(env.DB.prepare(
+        `INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, leave_days, source, note, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET in_time=excluded.in_time, out_time=excluded.out_time,
+           status=excluded.status, leave_days=excluded.leave_days, source=excluded.source,
+           note=excluded.note, updated_at=excluded.updated_at`
+      ).bind(r.id, r.traineeId || "", r.date || "", r.inTime || null, r.outTime || null,
+             r.status || "PRESENT", Number(r.leaveDays || 0), r.source || "manual", r.note || "", now));
+    }
+
+    for (const h of b.holidays || []) {
+      if (!h || !h.date) continue;
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO holidays (date, name) VALUES (?, ?)")
+        .bind(h.date, h.name || "Holiday"));
+    }
+
+    if (b.user && b.user.email) {
+      stmts.push(env.DB.prepare(
+        `INSERT INTO users (email, name, is_admin, last_seen) VALUES (?,?,?,?)
+         ON CONFLICT(email) DO UPDATE SET name=excluded.name, last_seen=excluded.last_seen`
+      ).bind(String(b.user.email).toLowerCase(), b.user.name || "", b.user.isAdmin ? 1 : 0, now));
+    }
+
+    if (stmts.length) await env.DB.batch(stmts);
+
+    // app se aaye trainees ke liye approved registration auto-create
+    const created = await env.DB.prepare(
+      `INSERT OR IGNORE INTO registrations
+        (email, name, cits_no, mobile, trade, status, email_verified, mobile_verified, via, created_at)
+       SELECT lower(email), name, roll, mobile, batch, 'approved', 1, 0, 'app-sync', ?
+       FROM trainees
+       WHERE length(email) > 3 AND length(mobile) = 10`
+    ).bind(now).run();
+
+    const counts = await env.DB.prepare(
+      "SELECT (SELECT COUNT(*) FROM trainees) AS t, (SELECT COUNT(*) FROM attendance) AS a, (SELECT COUNT(*) FROM holidays) AS h"
+    ).first();
+
+    return json({
+      ok: true,
+      trainees: counts ? counts.t : 0,
+      attendance: counts ? counts.a : 0,
+      holidays: counts ? counts.h : 0,
+      registrationsCreated: created.meta ? created.meta.changes : 0
+    });
+  }
+
+  if (method === "GET" && p === "/api/summary") {
+    const month = url.searchParams.get("month") || todayIso().slice(0, 7);
+    return json(await buildSummary(env, month));
+  }
+
+  if (method === "GET" && p === "/api/today") {
+    const today = todayIso();
+    const r = await env.DB.prepare(
+      `SELECT a.trainee_id, t.name, a.status, a.in_time, a.out_time
+       FROM attendance a LEFT JOIN trainees t ON t.id = a.trainee_id
+       WHERE a.date = ? ORDER BY t.name`
+    ).bind(today).all();
+    return json({
+      date: today,
+      records: (r.results || []).map((x) => ({
+        traineeId: x.trainee_id, name: x.name || x.trainee_id,
+        status: x.status, inTime: x.in_time, outTime: x.out_time
+      }))
+    });
+  }
+
+  if (method === "POST" && p === "/api/holidays") {
+    const b = await body();
+    const date = String(b.date || "").trim();
+    const name = String(b.name || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Date must be YYYY-MM-DD" }, 400);
+    if (!name) return json({ error: "Enter the holiday name" }, 400);
+    await env.DB.prepare("INSERT OR REPLACE INTO holidays (date, name) VALUES (?, ?)").bind(date, name).run();
+    return json({ ok: true, holidays: await allHolidays(env) });
+  }
+
+  if (method === "DELETE" && p === "/api/holidays") {
+    const date = url.searchParams.get("date") || "";
+    await env.DB.prepare("DELETE FROM holidays WHERE date = ?").bind(date).run();
+    return json({ ok: true, holidays: await allHolidays(env) });
+  }
+
+  // ek baar purana JSON blob (kv table) se data migrate karne ke liye
+  if (method === "POST" && p === "/api/migrate") {
+    const row = await env.DB.prepare("SELECT value FROM kv WHERE key = 'data'").first();
+    if (!row || !row.value) return json({ ok: true, migrated: 0, note: "no legacy data" });
+    let legacy = {};
+    try { legacy = JSON.parse(row.value); } catch (e) { return json({ error: "legacy data is not valid JSON" }, 400); }
+
+    const now = new Date().toISOString();
+    const stmts = [];
+    for (const t of legacy.trainees || []) {
+      stmts.push(env.DB.prepare(
+        `INSERT OR IGNORE INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?)`
+      ).bind(t.id, t.name || "", t.roll || "", t.batch || "", t.email || "", t.mobile || "",
+             Number(t.totalLeaveDays || 12), t.active === false ? 0 : 1, now));
+    }
+    for (const r of legacy.attendance || []) {
+      stmts.push(env.DB.prepare(
+        `INSERT OR IGNORE INTO attendance (id, trainee_id, date, in_time, out_time, status, leave_days, source, note, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      ).bind(r.id, r.traineeId || "", r.date || "", r.inTime || null, r.outTime || null,
+             r.status || "PRESENT", Number(r.leaveDays || 0), r.source || "manual", r.note || "", now));
+    }
+    for (const h of legacy.holidays || []) {
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO holidays (date, name) VALUES (?, ?)").bind(h.date, h.name || "Holiday"));
+    }
+    for (const g of legacy.registrations || []) {
+      stmts.push(env.DB.prepare(
+        `INSERT OR IGNORE INTO registrations
+         (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
+          status, email_verified, mobile_verified, via, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(String(g.email || "").toLowerCase(), g.name || "", g.address || "", g.citsRegNo || "",
+             g.mobile || "", g.trade || "", g.gender || "", g.institute || "", g.instituteAddress || "",
+             g.status || "pending", g.emailVerified ? 1 : 0, g.mobileVerified ? 1 : 0,
+             g.via || "legacy", g.createdAt || now));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ ok: true, migrated: stmts.length });
+  }
+
+  return json({ error: "not found" }, 404);
+}
+
+/* ------------------------------------------------------------ dashboard */
+
+function dashboardHtml() {
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CITS Attendance - Admin</title>
+<style>
+ body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F5F8FB;color:#12212E}
+ .wrap{max-width:1080px;margin:0 auto;padding:24px 16px 60px}
+ h1{font-size:22px;margin:0 0 4px}
+ .muted{color:#6B7C8C;font-size:13px}
+ .card{background:#fff;border:1px solid #E4ECF3;border-radius:14px;padding:18px;margin-top:16px}
+ .card h3{margin:0 0 12px;font-size:15px;color:#0F4C81}
+ input,select{padding:9px 11px;border:1px solid #D9E2EC;border-radius:9px;font-size:13px;font-family:inherit}
+ button{padding:9px 14px;border:0;border-radius:9px;background:#0F4C81;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+ button.ghost{background:#fff;color:#0F4C81;border:1px solid #C9D8E6}
+ table{width:100%;border-collapse:collapse;font-size:13px}
+ th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #EDF2F7}
+ th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#6B7C8C}
+ .p{color:#1E7F4F;font-weight:600}.a{color:#C0392B;font-weight:600}.l{color:#B7791F;font-weight:600}
+ .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+</style></head>
+<body><div class="wrap">
+ <h1>CITS Attendance - Admin</h1>
+ <div class="muted">Enter the server token and press Load.</div>
+
+ <div class="card">
+   <div class="row">
+     <input id="tok" placeholder="Server token" style="flex:1;min-width:220px">
+     <button onclick="load()">Load</button>
+   </div>
+ </div>
+
+ <div class="card"><h3>Today's attendance</h3>
+   <table><thead><tr><th>Trainee</th><th>Status</th><th>In</th><th>Out</th></tr></thead>
+   <tbody id="today"><tr><td colspan="4" class="muted">No data</td></tr></tbody></table>
+ </div>
+
+ <div class="card"><h3>Monthly summary</h3>
+   <div class="row" style="margin-bottom:10px">
+     <input id="month" type="month" onchange="loadSummary()">
+     <span class="muted" id="wd"></span>
+   </div>
+   <table><thead><tr><th>Trainee</th><th>Present</th><th>Absent</th><th>Half</th><th>Late</th><th>Leave used</th><th>Leave left</th></tr></thead>
+   <tbody id="sum"><tr><td colspan="7" class="muted">No data</td></tr></tbody></table>
+ </div>
+
+ <div class="card"><h3>Registrations (approval)</h3>
+   <table><thead><tr><th>Name</th><th>CITS no.</th><th>Institute</th><th>Mobile</th><th>Email</th><th>Trade</th><th>Status</th><th></th></tr></thead>
+   <tbody id="regs"><tr><td colspan="8" class="muted">No data</td></tr></tbody></table>
+ </div>
+
+ <div class="card"><h3>CNDGT holidays</h3>
+   <div class="row" style="margin-bottom:10px">
+     <input id="hdate" type="date"><input id="hname" placeholder="Holiday name">
+     <button onclick="addHoliday()">Add</button>
+   </div>
+   <table><thead><tr><th>Date</th><th>Name</th><th></th></tr></thead><tbody id="hols"></tbody></table>
+ </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const tok = () => $('tok').value.trim();
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function api(path, opts){
+  opts = opts || {};
+  const r = await fetch(path, Object.assign({}, opts, {headers: Object.assign({'X-Auth-Token': tok(), 'Content-Type':'application/json'}, opts.headers||{})}));
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error || ('HTTP '+r.status));
+  return d;
+}
+async function load(){
+  try{
+    await Promise.all([loadToday(), loadRegs(), loadHols()]);
+    loadSummary();
+  }catch(e){ alert('Failed: '+e.message); }
+}
+async function loadToday(){
+  try{
+    const d = await api('/api/today');
+    $('today').innerHTML = (d.records||[]).length ? d.records.map(r =>
+      '<tr><td>'+esc(r.name)+'</td><td>'+esc(r.status)+'</td><td>'+esc(r.inTime||'-')+'</td><td>'+esc(r.outTime||'-')+'</td></tr>').join('')
+      : '<tr><td colspan="4" class="muted">No records today</td></tr>';
+  }catch(e){ $('today').innerHTML = '<tr><td colspan="4" class="muted">'+esc(e.message)+'</td></tr>'; }
+}
+async function loadSummary(){
+  const m = $('month').value;
+  try{
+    const d = await api('/api/summary' + (m ? '?month='+m : ''));
+    $('month').value = d.month;
+    $('wd').textContent = 'Working days: ' + d.workingDays;
+    $('sum').innerHTML = d.rows.length ? d.rows.map(r =>
+      '<tr><td>'+esc(r.name)+'</td><td class="p">'+r.present+'</td><td class="a">'+r.absent+'</td><td>'+r.half+'</td><td>'+r.late+'</td><td>'+r.leaveUsed+'</td><td>'+r.leaveLeft+'</td></tr>').join('')
+      : '<tr><td colspan="7" class="muted">No trainees</td></tr>';
+  }catch(e){ $('sum').innerHTML = '<tr><td colspan="7" class="muted">'+esc(e.message)+'</td></tr>'; }
+}
+async function loadRegs(){
+  try{
+    const d = await api('/api/registrations');
+    const rows = d.registrations || [];
+    $('regs').innerHTML = rows.length ? rows.map(r => {
+      const st = r.status || 'pending';
+      const cls = st === 'approved' ? 'p' : (st === 'rejected' ? 'a' : 'l');
+      const btns = st === 'pending'
+        ? '<button onclick="approve(\\''+r.email+'\\',\\'approve\\')">Approve</button> <button class="ghost" onclick="approve(\\''+r.email+'\\',\\'reject\\')">Reject</button>'
+        : (st === 'approved' ? '<button class="ghost" onclick="removeReg(\\''+r.email+'\\')">Remove</button>' : '<button class="ghost" onclick="removeReg(\\''+r.email+'\\')">Remove</button>');
+      return '<tr><td>'+esc(r.name)+'</td><td>'+esc(r.citsRegNo||'')+'</td><td>'+esc(r.institute||'-')+'</td><td>'+esc(r.mobile||'')+'</td><td>'+esc(r.email)+'</td><td>'+esc(r.trade||'')+'</td><td class="'+cls+'">'+esc(st)+'</td><td>'+btns+'</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="muted">No registrations</td></tr>';
+  }catch(e){ $('regs').innerHTML = '<tr><td colspan="8" class="muted">Load failed: '+esc(e.message)+'</td></tr>'; }
+}
+async function approve(email, action){
+  try{ await api('/api/registrations/approve', {method:'POST', body: JSON.stringify({email, action})}); loadRegs(); }
+  catch(e){ alert('Failed: '+e.message); }
+}
+async function removeReg(email){
+  if(!confirm('Remove ' + email + ' from the list?')) return;
+  try{ await api('/api/registrations/delete', {method:'POST', body: JSON.stringify({email: email})}); loadRegs(); }
+  catch(e){ alert('Failed: '+e.message); }
+}
+async function loadHols(){
+  try{
+    const r = await fetch('/api/holidays'); const d = await r.json();
+    $('hols').innerHTML = (d.holidays||[]).map(h =>
+      '<tr><td>'+esc(h.date)+'</td><td>'+esc(h.name)+'</td><td><button class="ghost" onclick="delHoliday(\\''+h.date+'\\')">Delete</button></td></tr>').join('') || '<tr><td colspan="3" class="muted">No holidays</td></tr>';
+  }catch(e){ $('hols').innerHTML = '<tr><td colspan="3" class="muted">'+esc(e.message)+'</td></tr>'; }
+}
+async function addHoliday(){
+  try{
+    await api('/api/holidays', {method:'POST', body: JSON.stringify({date: $('hdate').value, name: $('hname').value})});
+    $('hname').value=''; loadHols();
+  }catch(e){ alert('Failed: '+e.message); }
+}
+async function delHoliday(date){
+  try{ await api('/api/holidays?date='+encodeURIComponent(date), {method:'DELETE'}); loadHols(); }
+  catch(e){ alert('Failed: '+e.message); }
+}
+</script>
+</body></html>`;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/" || url.pathname === "") return html(dashboardHtml());
+    try {
+      return await handle(request, env);
+    } catch (e) {
+      return json({ error: e.message || "server error" }, 500);
+    }
+  }
+};
