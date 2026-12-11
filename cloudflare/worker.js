@@ -333,19 +333,34 @@ async function buildSummary(env, month) {
 /* ------------------------------------------------------------ routes */
 
 async function handle(request, env) {
+  const ALLOWED = new Set(["https://ritesh04-ai.github.io", "http://localhost:8000", "http://127.0.0.1:8000"]);
   if (env.SITE_URL) {
-    try { SITE_ORIGIN = new URL(String(env.SITE_URL)).origin; }
-    catch (e) { SITE_ORIGIN = String(env.SITE_URL).replace(/\/+$/, ""); }
+    try { ALLOWED.add(new URL(String(env.SITE_URL)).origin); }
+    catch (e) {
+      const t = String(env.SITE_URL).replace(/\/+$/, "");
+      if (t) ALLOWED.add(t);
+    }
   }
   const reqOrigin = request.headers.get("Origin");
-  if (reqOrigin && (reqOrigin === SITE_ORIGIN || reqOrigin === SITE_ORIGIN.replace(/\/+$/, ""))) {
-    SITE_ORIGIN = reqOrigin;
-  }
+  SITE_ORIGIN = (reqOrigin && ALLOWED.has(reqOrigin)) ? reqOrigin : "https://ritesh04-ai.github.io";
   const url = new URL(request.url);
   const p = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
 
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
+
+  if (p === "/api/diag") {
+    return json({
+      version: "2026-12-11-cors2",
+      origin: SITE_ORIGIN,
+      siteUrl: env.SITE_URL || null,
+      hasDb: !!env.DB,
+      hasToken: !!env.APP_TOKEN,
+      hasBrevo: !!env.BREVO_API_KEY,
+      hasMailFrom: !!env.MAIL_FROM,
+      project: env.FIREBASE_PROJECT_ID || null
+    });
+  }
 
   const body = async () => {
     try { return await request.json(); } catch (e) { return {}; }
