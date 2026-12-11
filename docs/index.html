@@ -435,6 +435,39 @@
   .chk-row span{font-size:13px;color:#5B6B7A;line-height:1.35}
   #recaptcha-container{position:fixed !important;left:-9999px !important;top:-9999px !important;width:1px !important;height:1px !important;overflow:hidden !important}
   .grecaptcha-badge{visibility:hidden !important}
+
+  /* ---------- trainee dashboard ---------- */
+  .td-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
+  .td-name{font-family:'Playfair Display',Georgia,serif;font-size:21px;font-weight:700;color:#0F4C81;line-height:1.2}
+  .td-sub{font-size:12px;color:#6B7C8C;margin-top:3px}
+  .td-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .td-stat{background:#F6F9FC;border:1px solid #E4ECF3;border-radius:12px;padding:10px 12px}
+  .td-stat span{display:block;font-size:10.5px;font-weight:700;color:#6B7C8C;text-transform:uppercase;letter-spacing:.5px}
+  .td-stat b{font-size:21px;font-weight:800;display:block;margin-top:2px}
+  .td-stat b.g{color:#1E7F4F}.td-stat b.r{color:#C0392B}.td-stat b.b{color:#0F4C81}
+  .td-bar{position:relative;height:10px;background:#E8EEF5;border-radius:99px;margin:14px 0 6px;overflow:hidden}
+  .td-fill{height:100%;background:#1E7F4F;border-radius:99px;transition:width .6s ease}
+  .td-fill.low{background:#C0392B}
+  .td-note{font-size:12px;color:#5B6B7A;line-height:1.5}
+  .td-note b{color:#0F4C81}
+  .td-upload{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .td-file{flex:1;min-width:150px;display:flex;align-items:center;justify-content:center;height:42px;border:1px dashed #B9C9D8;border-radius:11px;background:#fff;color:#0F4C81;font-size:13px;font-weight:700;cursor:pointer}
+  .td-file input{display:none}
+  .td-save{height:42px;padding:0 16px;border-radius:11px;border:0;background:#0F4C81;color:#fff;font-size:13px;font-weight:800;cursor:pointer}
+  .td-save:disabled{opacity:.5}
+  .td-msg{font-size:12px;color:#5B6B7A;margin-top:8px;min-height:16px;line-height:1.45}
+  .td-msg.ok{color:#1E7F4F}.td-msg.err{color:#C0392B}
+  .td-table{max-height:340px;overflow:auto;margin-top:12px;border:1px solid #E4ECF3;border-radius:12px;background:#fff}
+  .td-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 11px;border-bottom:1px solid #EEF3F8;font-size:12.5px}
+  .td-row:last-child{border-bottom:0}
+  .td-row .d{font-weight:600;color:#12212E}
+  .td-row .t{font-size:11px;color:#8794A0;margin-left:6px}
+  .chip{font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;letter-spacing:.3px}
+  .chip.p{background:#E6F5EC;color:#1E7F4F}
+  .chip.a{background:#FDECEA;color:#C0392B}
+  .chip.l{background:#FFF4DE;color:#B26B00}
+  .chip.h{background:#EAF1FA;color:#0F4C81}
+  .chip.w{background:#F1F3F6;color:#6B7C8C}
   .auth-card .hint.ok{color:#0F4C81}
   .auth-card .hint.err{color:#b3261e}
   @media(max-width:820px){
@@ -1809,25 +1842,197 @@ async function passwordLogin(){
   }
 }
 
+let TD = { dash: null, rows: [], session: "" };
+
 function showPortalSummary(d){
   const box = $("portalData");
   if (!box) return;
-  const mine = d.mine;
-  if (!mine){
-    box.innerHTML = '<div class="hint">No trainee record is linked to your account yet. Ask the admin.</div>';
+  if (d && d.session) TD.session = d.session;
+  if (d && d.dash){
+    TD.dash = d.dash;
+    renderDash(d.dash);
+    box.classList.remove("hide");
+    const shell = document.querySelector(".border-shell");
+    if (shell) shell.classList.add("hide");
+    const anchor = document.getElementById("portal");
+    if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (d && d.mine){
+    box.innerHTML = '<div class="hint">Dashboard load nahi hua. Page reload karo.</div>';
     box.classList.remove("hide");
     return;
   }
-  box.innerHTML =
-    '<div class="rg-head" style="font-size:14px;margin-top:6px">' + (mine.name || "") + '</div>' +
-    '<div class="hint" style="text-align:left">' + (mine.roll || "") + ' \u00b7 ' + (d.summary ? d.summary.month : "") + '</div>' +
-    '<div class="rg-grid" style="margin-top:10px">' +
-      '<div class="rg-field"><label>Present</label><div style="font-size:20px;font-weight:800;color:#1E7F4F">' + mine.present + '</div></div>' +
-      '<div class="rg-field"><label>Absent</label><div style="font-size:20px;font-weight:800;color:#C0392B">' + mine.absent + '</div></div>' +
-      '<div class="rg-field"><label>Leave left</label><div style="font-size:20px;font-weight:800">' + mine.leaveLeft + '</div></div>' +
-      '<div class="rg-field"><label>Hours</label><div style="font-size:20px;font-weight:800">' + mine.hours + '</div></div>' +
-    '</div>';
+  box.innerHTML = '<div class="hint">No trainee record is linked to your account yet. Ask the admin.</div>';
   box.classList.remove("hide");
+}
+
+const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+function renderDash(dash){
+  const box = $("portalData");
+  if (!box) return;
+  const t = dash.trainee || {};
+  const st = dash.stats || {};
+  const pct = Number(st.percent || 0);
+  const low = pct < Number(st.required || 80);
+
+  const rows = (dash.days || []).slice().reverse().map(function(x){
+    const d = new Date(x.date + "T00:00:00Z");
+    const label = d.getUTCDate() + " " + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getUTCMonth()];
+    const day = DAY_NAMES[x.weekday] || "";
+    const s = String(x.status || "");
+    let chip = '<span class="chip w">WEEKEND</span>';
+    if (s === "PRESENT") chip = '<span class="chip p">PRESENT</span>';
+    else if (s === "ABSENT") chip = '<span class="chip a">ABSENT</span>';
+    else if (s === "LEAVE") chip = '<span class="chip l">LEAVE</span>';
+    else if (s === "HALF") chip = '<span class="chip p">HALF DAY</span>';
+    else if (s === "HOLIDAY") chip = '<span class="chip h">HOLIDAY</span>';
+    const times = (x.in || x.out) ? ('<span class="t">' + (x.in||"—") + " – " + (x.out||"—") + "</span>") : "";
+    return '<div class="td-row"><div><span class="d">' + label + "</span>" + '<span class="t">' + day + "</span>" + times + "</div>" + chip + "</div>";
+  }).join("");
+
+  box.innerHTML =
+    '<div class="td-head"><div>' +
+      '<div class="td-name">' + esc(t.name || "") + "</div>" +
+      '<div class="td-sub">CITS: ' + esc(t.roll || "—") + " · " + esc(t.batch || "—") + "</div>" +
+    "</div>" +
+    '<button onclick="tdSignOut()" style="border:1px solid #D7E3EE;background:#fff;color:#0F4C81;font-size:12px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">Sign out</button>' +
+    "</div>" +
+    '<div class="td-stats">' +
+      '<div class="td-stat"><span>Present</span><b class="g">' + (st.present ?? 0) + "</b></div>" +
+      '<div class="td-stat"><span>Absent</span><b class="r">' + (st.absent ?? 0) + "</b></div>" +
+      '<div class="td-stat"><span>Leave left</span><b class="b">' + (st.leaveLeft ?? 0) + "</b></div>" +
+      '<div class="td-stat"><span>Attendance</span><b class="' + (low ? "r" : "g") + '">' + pct + "%</b></div>" +
+    "</div>" +
+    '<div class="td-bar"><div class="td-fill' + (low ? " low" : "") + '" style="width:' + Math.min(100, pct) + '%"></div></div>' +
+    '<div class="td-note">NSTI me <b>80%</b> attendance zaroori hai. Aapka: <b>' + pct + "%</b>" +
+      (low ? " — " + (80 - pct).toFixed(1) + "% aur chahiye." : " — aap 80% se upar hain.") + "</div>" +
+    '<div class="td-upload">' +
+      '<label class="td-file">Screenshot / XML chuno<input type="file" accept="image/*,.xml,.csv,.txt" onchange="tdFile(event)"></label>' +
+      '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save attendance</button>' +
+    "</div>" +
+    '<div class="td-msg" id="tdMsg"></div>' +
+    '<div class="td-table">' + (rows || '<div class="td-row">Koi record nahi</div>') + "</div>";
+}
+
+function tdSignOut(){
+  try { sessionStorage.removeItem("cits_token"); } catch(e){}
+  ID_TOKEN = "";
+  TD = { dash: null, rows: [], session: "" };
+  const box = $("portalData"); if (box){ box.innerHTML = ""; box.classList.add("hide"); }
+  const shell = document.querySelector(".border-shell");
+  if (shell) shell.classList.remove("hide");
+  const anchor = document.getElementById("portal");
+  if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function tdSetMsg(txt, kind){
+  const m = $("tdMsg");
+  if (!m) return;
+  m.textContent = txt || "";
+  m.className = "td-msg" + (kind ? " " + kind : "");
+}
+
+function tdParseDate(str){
+  const t = String(str || "").trim();
+  let m = t.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if (m) return m[1] + "-" + String(m[2]).padStart(2,"0") + "-" + String(m[3]).padStart(2,"0");
+  m = t.match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);
+  if (m) return m[3] + "-" + String(m[2]).padStart(2,"0") + "-" + String(m[1]).padStart(2,"0");
+  return "";
+}
+
+function tdParseText(text){
+  const out = [];
+  const lines = String(text || "").split(/\r?\n/);
+  for (const line of lines){
+    const date = tdParseDate(line);
+    if (!date) continue;
+    const times = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g) || [];
+    const up = line.toUpperCase();
+    let status = "PRESENT";
+    if (/ABSENT|A\b/.test(up) && !/PRESENT/.test(up)) status = "ABSENT";
+    if (/LEAVE|CHUTTI/.test(up)) status = "LEAVE";
+    if (/HALF/.test(up)) status = "HALF";
+    out.push({
+      date: date,
+      status: status,
+      in: times[0] ? times[0].replace(".", ":") : "",
+      out: times[1] ? times[1].replace(".", ":") : ""
+    });
+  }
+  return out;
+}
+
+function tdFile(ev){
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const isImg = /^image\//.test(f.type);
+  tdSetMsg(isImg ? "Screenshot padh raha hoon..." : "File padh raha hoon...");
+
+  if (!isImg){
+    const fr = new FileReader();
+    fr.onload = function(){
+      const rows = tdParseText(fr.result);
+      TD.rows = rows;
+      tdSetMsg(rows.length ? rows.length + " rows mili. Save dabao." : "Is file me date nahi mili. CSV/XML me date column hona chahiye.", rows.length ? "ok" : "err");
+      const btn = $("tdSaveBtn"); if (btn) btn.disabled = !rows.length;
+    };
+    fr.readAsText(f);
+    return;
+  }
+
+  const fr = new FileReader();
+  fr.onload = function(){
+    const img = new Image();
+    img.onload = async function(){
+      try{
+        if (!window.Tesseract){
+          await new Promise(function(res, rej){
+            const sc = document.createElement("script");
+            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+            sc.onload = res; sc.onerror = rej;
+            document.head.appendChild(sc);
+          });
+        }
+        tdSetMsg("OCR chal raha hai... 30-60 second lag sakte hain.");
+        const res = await Tesseract.recognize(img, "eng", {
+          logger: function(m){ if (m.status === "recognizing text") tdSetMsg("OCR: " + Math.round(m.progress * 100) + "%"); }
+        });
+        const rows = tdParseText(res.data.text || "");
+        TD.rows = rows;
+        tdSetMsg(rows.length ? rows.length + " rows mili. Save dabao." : "Screenshot me date nahi mili. Saaf screenshot lo ya CSV/XML use karo.", rows.length ? "ok" : "err");
+        const btn = $("tdSaveBtn"); if (btn) btn.disabled = !rows.length;
+      }catch(e){
+        tdSetMsg("OCR fail: " + (e.message || e) + " — CSV/XML try karo.", "err");
+      }
+    };
+    img.src = fr.result;
+  };
+  fr.readAsDataURL(f);
+}
+
+async function tdSave(){
+  if (!TD.rows.length) return;
+  const btn = $("tdSaveBtn");
+  if (btn) btn.disabled = true;
+  tdSetMsg("Save ho raha hai...");
+  try{
+    const r = await fetch(CONFIG.server + "/api/my-attendance/save", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: ID_TOKEN || "", session: TD.session || "", rows: TD.rows })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    TD.rows = [];
+    TD.dash = d;
+    renderDash(d);
+    tdSetMsg(d.saved + " rows save ho gayi.", "ok");
+  }catch(e){
+    tdSetMsg("Save fail: " + e.message, "err");
+    if (btn) btn.disabled = false;
+  }
 }
 
 let fpConfirm = null, fpRecaptcha = null, fpToken = null;
