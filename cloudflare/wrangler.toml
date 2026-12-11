@@ -2,8 +2,10 @@ name = "citsattendance2"
 main = "worker.js"
 compatibility_date = "2024-11-01"
 
+# dashboard se set kiye gaye secrets deploy par safe rahein
 keep_vars = true
 
+# non-secret settings yahan — deploy ke saath hi chali jayengi
 [vars]
 ADMIN_EMAILS = "riteshsayam2004@gmail.com"
 FIREBASE_PROJECT_ID = "cits-attendance"
