@@ -455,6 +455,14 @@
   .td-file input{display:none}
   .td-save{height:42px;padding:0 16px;border-radius:11px;border:0;background:#0F4C81;color:#fff;font-size:13px;font-weight:800;cursor:pointer}
   .td-save:disabled{opacity:.5}
+  .td-session{font-size:11.5px;color:#5B6B7A;background:#F6F9FC;border:1px solid #E4ECF3;border-radius:10px;padding:7px 10px;margin-top:10px;line-height:1.5}
+  .td-session b{color:#0F4C81}
+  .td-leave{background:#F6F9FC;border:1px solid #E4ECF3;border-radius:12px;padding:10px 12px;margin-top:12px}
+  .td-leave-row{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#5B6B7A;padding:3px 0}
+  .td-leave-row b{color:#12212E;font-weight:800}
+  .td-leave-row b.g{color:#1E7F4F}
+  .td-leave-note{font-size:12px;color:#0F4C81;background:#EAF1FA;border-radius:9px;padding:7px 9px;margin-top:8px;line-height:1.45}
+  .td-leave-note b{color:#0F4C81}
   .td-msg{font-size:12px;color:#5B6B7A;margin-top:8px;min-height:16px;line-height:1.45}
   .td-msg.ok{color:#1E7F4F}.td-msg.err{color:#C0392B}
   .td-table{max-height:340px;overflow:auto;margin-top:12px;border:1px solid #E4ECF3;border-radius:12px;background:#fff}
@@ -1908,6 +1916,13 @@ function renderDash(dash){
     '<div class="td-bar"><div class="td-fill' + (low ? " low" : "") + '" style="width:' + Math.min(100, pct) + '%"></div></div>' +
     '<div class="td-note">NSTI me <b>80%</b> attendance zaroori hai. Aapka: <b>' + pct + "%</b>" +
       (low ? " — " + (80 - pct).toFixed(1) + "% aur chahiye." : " — aap 80% se upar hain.") + "</div>" +
+    (dash.session ? '<div class="td-session">Session: <b>' + esc(dash.session.start) + '</b> se <b>' + esc(dash.session.end) + '</b> · Working days: <b>' + dash.session.workingDays + '</b> · 80% ke liye present: <b>' + dash.session.requiredPresent + '</b></div>' : "") +
+    '<div class="td-leave">' +
+      '<div class="td-leave-row"><span>Total chutti (session)</span><b>' + (st.totalLeave ?? 38) + " din</b></div>" +
+      '<div class="td-leave-row"><span>Li hui</span><b>' + (st.leaveUsed ?? 0) + " din</b></div>" +
+      '<div class="td-leave-row"><span>Bachi hui</span><b class="g">' + (st.leaveLeft ?? 0) + " din</b></div>" +
+      '<div class="td-leave-note">Aap aur <b>' + (st.safeLeaves ?? 0) + ' din</b> chutti le sakte hain — 80% attendance banaye rakhte hue.</div>' +
+    "</div>" +
     '<div class="td-upload">' +
       '<label class="td-file">Screenshot / XML chuno<input type="file" accept="image/*,.xml,.csv,.txt" onchange="tdFile(event)"></label>' +
       '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save attendance</button>' +
