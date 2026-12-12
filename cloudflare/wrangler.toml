@@ -12,6 +12,10 @@ FIREBASE_PROJECT_ID = "cits-attendance"
 MAIL_FROM = "riteshsayam2004@gmail.com"
 SITE_URL = "https://ritesh04-ai.github.io/Cits-Attendance"
 
+# roz 3:00 AM IST (21:30 UTC) - session archive check
+[triggers]
+crons = ["30 21 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "cits-attendance-db"

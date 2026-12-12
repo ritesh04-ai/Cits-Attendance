@@ -368,6 +368,177 @@ async function whoami(env, b) {
   return await verifyGoogleToken(env, String((b && b.idToken) || ""));
 }
 
+
+/* ---------------------------------------------- session lifecycle */
+const SESSION_DEFAULT = {
+  code: "2026-27",
+  start_date: "2026-08-17",
+  end_date: "2027-05-31",
+  archive_after: "2027-07-31"
+};
+
+async function ensureSessionTables(env) {
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      code TEXT PRIMARY KEY, start_date TEXT NOT NULL, end_date TEXT NOT NULL,
+      archive_after TEXT, active INTEGER DEFAULT 1, archived_at TEXT, created_at TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS archive_attendance (
+      session TEXT, trainee_id TEXT, email TEXT, name TEXT, date TEXT,
+      in_time TEXT, out_time TEXT, status TEXT, source TEXT, archived_at TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS archive_registrations (
+      session TEXT, email TEXT, name TEXT, cits_no TEXT, mobile TEXT, trade TEXT,
+      institute TEXT, status TEXT, created_at TEXT, archived_at TEXT)`)
+  ]);
+}
+
+async function getActiveSession(env) {
+  try {
+    await ensureSessionTables(env);
+    let row = await env.DB.prepare(
+      "SELECT * FROM sessions WHERE active = 1 ORDER BY start_date DESC LIMIT 1"
+    ).first();
+    if (!row) {
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        "INSERT INTO sessions (code, start_date, end_date, archive_after, active, created_at) VALUES (?,?,?,?,1,?) ON CONFLICT(code) DO NOTHING"
+      ).bind(SESSION_DEFAULT.code, SESSION_DEFAULT.start_date, SESSION_DEFAULT.end_date,
+             SESSION_DEFAULT.archive_after, now).run();
+      row = await env.DB.prepare(
+        "SELECT * FROM sessions WHERE active = 1 ORDER BY start_date DESC LIMIT 1"
+      ).first();
+    }
+    return row || SESSION_DEFAULT;
+  } catch (e) {
+    return SESSION_DEFAULT;
+  }
+}
+
+/* session ke dinon ka hisaab - holidays ke saath */
+function sessionStats(startIso, endIso, holSet) {
+  let weekdays = 0, hol = 0;
+  let cur = startIso, guard = 0;
+  while (cur <= endIso && guard < 800) {
+    guard++;
+    const wd = isoWeekday(cur);
+    if (wd !== 0 && wd !== 6) {
+      weekdays++;
+      if (holSet.has(cur)) hol++;
+    }
+    cur = addDayIso(cur);
+  }
+  const working = Math.max(0, weekdays - hol);
+  return {
+    workingDays: working,
+    requiredPresent: Math.ceil(working * 0.8),
+    allowedLeave: Math.floor(working * 0.2)
+  };
+}
+
+async function archiveSession(env, sess, opts) {
+  opts = opts || {};
+  const dryRun = !!opts.dryRun;
+  const code = sess.code || "unknown";
+  const now = new Date().toISOString();
+  const s = sess.start_date, e = sess.end_date;
+
+  /* 1) kitna data hai - pehle gino */
+  const attCount = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM attendance WHERE date BETWEEN ? AND ?"
+  ).bind(s, e).first();
+  const regCount = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM registrations WHERE substr(created_at,1,10) BETWEEN ? AND ?"
+  ).bind(s, e).first();
+  const traCount = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM trainees WHERE active = 1"
+  ).first();
+
+  const counts = {
+    attendance: (attCount && attCount.n) || 0,
+    registrations: (regCount && regCount.n) || 0,
+    trainees: (traCount && traCount.n) || 0
+  };
+
+  if (dryRun) {
+    return { dryRun: true, session: code, from: s, to: e, willArchive: counts };
+  }
+
+  if (!counts.attendance && !counts.registrations) {
+    return { archived: code, from: s, to: e, skipped: "no data", counts: counts };
+  }
+
+  /* 2) backup - archive karne se pehle poora data JSON me */
+  let backup = { attendance: [], registrations: [] };
+  try {
+    const a = await env.DB.prepare(
+      "SELECT a.date, a.in_time, a.out_time, a.status, a.source, t.email, t.name FROM attendance a " +
+      "LEFT JOIN trainees t ON t.id = a.trainee_id WHERE a.date BETWEEN ? AND ? LIMIT 5000"
+    ).bind(s, e).all();
+    backup.attendance = a.results || [];
+    const r = await env.DB.prepare(
+      "SELECT email, name, cits_no, mobile, trade, institute, status, created_at FROM registrations " +
+      "WHERE substr(created_at,1,10) BETWEEN ? AND ? LIMIT 5000"
+    ).bind(s, e).all();
+    backup.registrations = r.results || [];
+  } catch (err) { /* backup fail ho to bhi archive rukna nahi chahiye */ }
+
+  /* 3) archive copy */
+  await env.DB.prepare(
+    `INSERT INTO archive_attendance (session, trainee_id, email, name, date, in_time, out_time, status, source, archived_at)
+     SELECT ?, a.trainee_id, t.email, t.name, a.date, a.in_time, a.out_time, a.status, a.source, ?
+     FROM attendance a LEFT JOIN trainees t ON t.id = a.trainee_id
+     WHERE a.date BETWEEN ? AND ?`
+  ).bind(code, now, s, e).run();
+
+  await env.DB.prepare(
+    `INSERT INTO archive_registrations (session, email, name, cits_no, mobile, trade, institute, status, created_at, archived_at)
+     SELECT ?, email, name, cits_no, mobile, trade, institute, status, created_at, ?
+     FROM registrations
+     WHERE substr(created_at,1,10) BETWEEN ? AND ?`
+  ).bind(code, now, s, e).run();
+
+  /* 4) verify - copy hui ya nahi */
+  const check = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM archive_attendance WHERE session = ?"
+  ).bind(code).first();
+  const copied = (check && check.n) || 0;
+
+  if (copied < counts.attendance) {
+    /* copy kam hui - delete mat karo */
+    return {
+      archived: code, from: s, to: e, error: "copy incomplete, nothing deleted",
+      expected: counts.attendance, copied: copied
+    };
+  }
+
+  /* 5) delete + trainees deactivate */
+  await env.DB.prepare("DELETE FROM attendance WHERE date BETWEEN ? AND ?").bind(s, e).run();
+  await env.DB.prepare("UPDATE trainees SET active = 0").run();
+
+  await env.DB.prepare("UPDATE sessions SET active = 0, archived_at = ? WHERE code = ?")
+    .bind(now, code).run();
+
+  /* 6) email alert */
+  let mailed = false;
+  try {
+    const to = adminEmails(env)[0];
+    if (to && env.BREVO_API_KEY) {
+      await sendMail(env, to, "CITS session archived: " + code,
+        "Session " + code + " archived.\n" +
+        "Attendance rows: " + counts.attendance + "\n" +
+        "Registrations: " + counts.registrations + "\n" +
+        "Trainees deactivated: " + counts.trainees + "\n" +
+        "Period: " + s + " to " + e);
+      mailed = true;
+    }
+  } catch (err) { /* mail fail ho to archive rukna nahi chahiye */ }
+
+  return {
+    archived: code, from: s, to: e,
+    counts: counts, copied: copied, mailed: mailed,
+    backup: { attendanceRows: backup.attendance.length, registrationRows: backup.registrations.length }
+  };
+}
+
 /* ---------------------------------------------------- trainee dashboard */
 const SESSION_START = "2026-08-17";
 const SESSION_END = "2027-05-31";          /* tentative, schedule ke hisaab se */
@@ -439,6 +610,12 @@ function monthList(fromIso, toIso) {
 async function traineeDashboard(env, t, month) {
   const holidays = await allHolidays(env);
   const holSet = new Set(holidays.map((h) => h.date));
+
+  /* active session DB se - naya session aate hi apne aap badal jayega */
+  const sess = await getActiveSession(env);
+  const S_START = sess.start_date || SESSION_START;
+  const S_END = sess.end_date || SESSION_END;
+  const sStat = sessionStats(S_START, S_END, holSet);
   const res = await env.DB.prepare(
     "SELECT date, status, in_time, out_time FROM attendance WHERE trainee_id = ? ORDER BY date"
   ).bind(t.id).all();
@@ -446,7 +623,7 @@ async function traineeDashboard(env, t, month) {
   for (const r of (res.results || [])) byDate[r.date] = r;
 
   const today = todayIso();
-  const start = SESSION_START > today ? today : SESSION_START;
+  const start = S_START > today ? today : S_START;
 
   let present = 0, absent = 0, leave = 0, hours = 0;
   let cur = start, guard = 0;
@@ -509,7 +686,7 @@ async function traineeDashboard(env, t, month) {
 
   const counted = present + absent + leave;
   const percent = counted > 0 ? Math.round((present / counted) * 1000) / 10 : 0;
-  const totalLeave = Number(t.total_leave || SESSION_ALLOWED_LEAVE);
+  const totalLeave = Number(t.total_leave || sStat.allowedLeave);
   const r1 = (n) => Math.round(n * 10) / 10;
 
   /* 80% banaye rakhte hue kitni aur chutti le sakte hain */
@@ -532,12 +709,13 @@ async function traineeDashboard(env, t, month) {
       safeLeaves: safeLeaves, safeByPct: safeByPct
     },
     month: selMonth,
-    months: monthList(SESSION_START, todayIso()),
+    months: monthList(S_START, todayIso()),
     session: {
-      start: SESSION_START, end: SESSION_END,
-      workingDays: SESSION_WORKING_DAYS,
-      requiredPresent: SESSION_REQUIRED_PRESENT,
-      allowedLeave: SESSION_ALLOWED_LEAVE
+      code: sess.code || "",
+      start: S_START, end: S_END,
+      workingDays: sStat.workingDays,
+      requiredPresent: sStat.requiredPresent,
+      allowedLeave: sStat.allowedLeave
     },
     days: days,
     holidays: holidays
@@ -621,7 +799,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-14-secure",
+      version: "2026-12-14-autosafe",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1080,6 +1258,48 @@ async function handle(request, env) {
     return json(out);
   }
 
+  if (method === "GET" && p === "/api/admin/dgt-check") {
+    const out = await checkDgtSchedule(env);
+    return json(Object.assign({ ok: true }, out));
+  }
+
+  if (method === "GET" && p === "/api/admin/sessions") {
+    await ensureSessionTables(env);
+    const r = await env.DB.prepare("SELECT * FROM sessions ORDER BY start_date DESC").all();
+    return json({ sessions: r.results || [] });
+  }
+
+  if (method === "POST" && p === "/api/admin/session") {
+    const b = await body();
+    const code = String(b.code || "").trim();
+    const start = String(b.start || "").trim();
+    const end = String(b.end || "").trim();
+    const after = String(b.archiveAfter || "").trim();
+    if (!code || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+      return json({ error: "code, start (YYYY-MM-DD) and end (YYYY-MM-DD) required" }, 400);
+    }
+    await ensureSessionTables(env);
+    const now = new Date().toISOString();
+    await env.DB.prepare("UPDATE sessions SET active = 0").run();
+    await env.DB.prepare(
+      "INSERT INTO sessions (code, start_date, end_date, archive_after, active, created_at) VALUES (?,?,?,?,1,?) " +
+      "ON CONFLICT(code) DO UPDATE SET start_date=excluded.start_date, end_date=excluded.end_date, archive_after=excluded.archive_after, active=1"
+    ).bind(code, start, end, after || end, now).run();
+    return json({ ok: true, session: { code, start, end, archiveAfter: after || end } });
+  }
+
+  if (method === "POST" && p === "/api/admin/archive") {
+    const b = await body();
+    const code = String(b.code || "").trim();
+    await ensureSessionTables(env);
+    let sess;
+    if (code) sess = await env.DB.prepare("SELECT * FROM sessions WHERE code = ?").bind(code).first();
+    if (!sess) sess = await getActiveSession(env);
+    if (!sess) return json({ error: "No session found" }, 404);
+    const out = await archiveSession(env, sess, { dryRun: !!b.dryRun });
+    return json(Object.assign({ ok: true }, out));
+  }
+
   if (method === "GET" && p === "/api/admin/stats") {
     const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations").first();
     const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations WHERE status = 'pending'").first();
@@ -1463,7 +1683,63 @@ $('hols').addEventListener('click', event => {
 </body></html>`;
 }
 
+
+/* ---------------------------------------------- DGT schedule watcher */
+const DGT_URLS = [
+  "https://www.dgt.gov.in/en/CITS",
+  "https://nimionlineadmission.in/"
+];
+
+async function checkDgtSchedule(env) {
+  const target = String(env.NEXT_SESSION_CODE || "2027-28");
+  const hits = [];
+  for (const url of DGT_URLS) {
+    try {
+      const r = await fetch(url, { headers: { "User-Agent": "CITS-Attendance-Bot/1.0" } });
+      if (!r.ok) continue;
+      const txt = await r.text();
+      if (txt.indexOf(target) !== -1) hits.push(url);
+    } catch (e) { /* network fail - agli baar */ }
+  }
+  if (!hits.length) return { found: false, target: target };
+
+  /* ek hi din me ek hi mail - kv me flag */
+  const key = "dgt:" + target + ":" + todayIso();
+  const seen = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind(key).first();
+  if (seen) return { found: true, target: target, mailed: false, hits: hits };
+
+  await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(key, "1").run();
+
+  let mailed = false;
+  try {
+    const to = adminEmails(env)[0];
+    if (to && env.BREVO_API_KEY) {
+      await sendMail(env, to, "DGT schedule update: " + target,
+        "DGT/NIMI page par '" + target + "' mila hai.\n\n" + hits.join("\n") +
+        "\n\nNaya session banane ke liye:\nPOST /api/admin/session");
+      mailed = true;
+    }
+  } catch (e) {}
+
+  return { found: true, target: target, mailed: mailed, hits: hits };
+}
+
 export default {
+  /* roz 3 baje IST - session khatam hone par data archive */
+  async scheduled(event, env, ctx) {
+    try {
+      const sess = await getActiveSession(env);
+      const today = todayIso();
+      const cutoff = sess.archive_after || sess.end_date;
+      if (cutoff && today > cutoff) {
+        await archiveSession(env, sess, {});
+      }
+      /* roz DGT schedule check */
+      await checkDgtSchedule(env);
+    } catch (e) { /* chup-chaap */ }
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/" || url.pathname === "") return html(dashboardHtml());
