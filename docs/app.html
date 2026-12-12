@@ -59,11 +59,11 @@ input:focus,select:focus{border-color:var(--navy)}
 .monthbar label{margin:0;font-size:12px}
 .monthbar select{height:36px;width:auto;font-size:13px;font-weight:700}
 .count{margin-left:auto;font-size:11.5px;color:var(--muted)}
-.tablewrap{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:420px;background:var(--card)}
-table{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed}
-th{background:var(--bg);color:var(--navy);font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.2px;padding:6px 3px;text-align:left;position:sticky;top:0}
+.tablewrap{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:460px;background:var(--card);-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:11px;table-layout:auto;min-width:520px}
+th{background:var(--bg);color:var(--navy);font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.2px;padding:9px 6px;text-align:left;position:sticky;top:0;white-space:nowrap}
 [data-theme="dark"] th{color:#8FC4F0}
-td{padding:6px 3px;border-bottom:1px solid var(--line);color:var(--ink);vertical-align:middle;word-break:break-word}
+td{padding:9px 6px;border-bottom:1px solid var(--line);color:var(--ink);vertical-align:middle;white-space:nowrap}
 td .wd{font-size:9.5px;color:var(--muted)}
 tbody tr:nth-child(even){background:rgba(15,76,129,.03)}
 .chip{font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;white-space:nowrap}
@@ -93,9 +93,7 @@ tbody tr:nth-child(even){background:rgba(15,76,129,.03)}
     <svg id="ti-light" class="hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
     <svg id="ti-dark" class="hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
   </button>
-  <button class="iconbtn hide" id="outBtn" onclick="signOut()" aria-label="Sign out">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
-  </button>
+  <button class="btn hide" id="outBtn" onclick="signOut()" style="width:auto;height:36px;margin:0;padding:0 14px;font-size:13px">Sign out</button>
 </header>
 
 <div class="wrap">
@@ -120,10 +118,12 @@ tbody tr:nth-child(even){background:rgba(15,76,129,.03)}
       <div class="meta" id="dMeta">—</div>
 
       <div class="stats">
-        <div class="stat"><span>Present</span><b id="sPresent" style="color:var(--green)">0</b></div>
-        <div class="stat"><span>Absent</span><b id="sAbsent" style="color:var(--red)">0</b></div>
-        <div class="stat"><span>Leave left</span><b id="sLeave" style="color:var(--navy)">0</b></div>
+        <div class="stat"><span>Total present</span><b id="sPresent" style="color:var(--green)">0</b></div>
+        <div class="stat"><span>Total absent</span><b id="sAbsent" style="color:var(--red)">0</b></div>
+        <div class="stat"><span>Leave used</span><b id="sUsed" style="color:var(--navy)">0</b></div>
+        <div class="stat"><span>Leave remaining</span><b id="sLeave" style="color:var(--green)">0</b></div>
         <div class="stat"><span>Attendance</span><b id="sPct">0%</b></div>
+        <div class="stat"><span>Working days</span><b id="sWork" style="color:var(--navy)">0</b></div>
       </div>
 
       <div class="total" id="dTotal">—</div>
@@ -255,6 +255,8 @@ function renderDash(dash){
   $("sPresent").textContent = st.present || 0;
   $("sAbsent").textContent = st.absent || 0;
   $("sLeave").textContent = st.leaveLeft || 0;
+  $("sUsed").textContent = st.leaveUsed || 0;
+  $("sWork").textContent = st.workingDays || 0;
   $("sPct").textContent = pct + "%";
   $("sPct").style.color = low ? "var(--red)" : "var(--green)";
 
@@ -287,7 +289,11 @@ function renderDash(dash){
     const d = new Date(x.date + "T00:00:00Z");
     const dt = String(d.getUTCDate()).padStart(2,"0") + "-" + String(d.getUTCMonth()+1).padStart(2,"0") + "-" + d.getUTCFullYear();
     const h = Number(x.hours || 0);
-    const hrs = h > 0 ? h.toFixed(2) : "—";
+    let hrs = "—";
+    if (h > 0){
+      const sec = Math.round(h * 3600);
+      hrs = String(Math.floor(sec/3600)).padStart(2,"0") + ":" + String(Math.floor((sec%3600)/60)).padStart(2,"0") + ":" + String(sec%60).padStart(2,"0");
+    }
     return "<tr><td>" + (i+1) + "</td><td>" + dt + '<div class="wd">' + (DAY[x.weekday] || "") + "</div></td>" +
       "<td>" + esc(x.locationIn || "—") + "</td><td>" + esc(x.locationOut || "—") + "</td>" +
       "<td>" + esc(x.in || "—") + "</td><td>" + esc(x.out || "—") + "</td>" +
