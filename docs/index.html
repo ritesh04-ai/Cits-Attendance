@@ -478,7 +478,48 @@
   .grecaptcha-badge{visibility:hidden !important}
 
   /* ---------- trainee dashboard ---------- */
+
+  /* ---------- theme ---------- */
+  .theme-sel{
+    height:34px;border:1px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);
+    font-family:inherit;font-size:12.5px;font-weight:600;padding:0 8px;cursor:pointer;
+  }
+  [data-theme="dark"]{
+    --ink:#E7EEF6; --muted:#9DAEBF; --line:#25364A; --bg:#0C141E; --white:#141F2B;
+    --green:#37B57A; --green-soft:#102A1E;
+    --amber:#E0A050; --amber-soft:#2E2211;
+    --red:#E8695C; --red-soft:#2E1512;
+    --navy:#12558F; --navy-2:#1B6AAE; --navy-3:#0E3F6B;
+    --shadow:0 12px 32px rgba(0,0,0,.45); --shadow-sm:0 1px 2px rgba(0,0,0,.35);
+  }
+  [data-theme="dark"] body{background:var(--bg);color:var(--ink)}
+  [data-theme="dark"] .card,
+  [data-theme="dark"] .login,
+  [data-theme="dark"] .td-table,
+  [data-theme="dark"] .td-stat,
+  [data-theme="dark"] .td-leave,
+  [data-theme="dark"] .td-session,
+  [data-theme="dark"] .td-total,
+  [data-theme="dark"] .td-monthbar select,
+  [data-theme="dark"] .auth-card,
+  [data-theme="dark"] .form-box,
+  [data-theme="dark"] .info-content{background:var(--white);color:var(--ink);border-color:var(--line)}
+  [data-theme="dark"] .td-sheet th{background:#1B2836;color:#CFE0F0}
+  [data-theme="dark"] .td-sheet td{border-bottom-color:#22313F;color:var(--ink)}
+  [data-theme="dark"] .td-sheet tbody tr:nth-child(even){background:#16222F}
+  [data-theme="dark"] .td-name,[data-theme="dark"] .form-title{color:#8FC4F0}
+  [data-theme="dark"] .hero{background:linear-gradient(160deg,#08243D,#0E3F6B 55%,#0A2A45)}
+  [data-theme="dark"] header{background:var(--white);border-bottom-color:var(--line)}
+  [data-theme="dark"] .links a{color:var(--muted)}
+  [data-theme="dark"] .input-box input{color:var(--ink);border-bottom-color:#31465C}
+  [data-theme="dark"] .input-box label{color:var(--muted)}
+  [data-theme="dark"] .cap-code{background:#1B2836;color:#9CCBF2;border-color:#2A3C4F}
+  [data-theme="dark"] .otp-card{background:#16222F}
+  [data-theme="dark"] .td-msg{color:var(--muted)}
+  [data-theme="dark"] .holiday-card,[data-theme="dark"] .hcard{background:var(--white);border-color:var(--line)}
   .td-off{display:none !important}
+  .td-total{font-size:12.5px;color:#5B6B7A;margin-top:12px;background:#F2F7FC;border:1px solid #E4ECF3;border-radius:10px;padding:8px 11px;line-height:1.5}
+  .td-total b{color:#0F4C81;font-weight:800}
   .td-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
   .td-name{font-family:'Playfair Display',Georgia,serif;font-size:21px;font-weight:700;color:#0F4C81;line-height:1.2}
   .td-sub{font-size:12px;color:#6B7C8C;margin-top:3px}
@@ -600,6 +641,11 @@
       <a href="#holidays">Holidays</a>
       <a href="#portal">Portal</a>
     </nav>
+    <select id="themeSel" class="theme-sel" onchange="setTheme(this.value)" aria-label="Theme">
+      <option value="system">Device theme</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
     <button class="btn btn-ghost btn-sm hide" id="installBtn" onclick="installApp()">Install app</button>
     <a class="btn btn-primary btn-sm" href="#portal">Sign up</a>
   </div>
@@ -703,7 +749,6 @@
               <button class="btn-soft" id="sendOtpBtn" onclick="sendOtp()" disabled>Send OTP</button>
               <div id="otpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-otpInput">
-                  <div class="otp-sphere" data-sphere></div>
                   <div class="otp-title">Enter the code</div>
                   <div class="otp-sub">Enter the 6-digit code sent to your mobile.</div>
                   <div class="otp-boxes" data-target="otpInput" data-len="6"></div>
@@ -725,7 +770,6 @@
               <button class="btn-soft" onclick="fpSendOtp()">Send OTP to mobile</button>
               <div id="fpOtpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-fpOtp">
-                  <div class="otp-sphere" data-sphere></div>
                   <div class="otp-title">Enter the code</div>
                   <div class="otp-sub">Enter the 6-digit code sent to your mobile.</div>
                   <div class="otp-boxes" data-target="fpOtp" data-len="6"></div>
@@ -857,7 +901,6 @@
               <button class="btn-soft" onclick="regSendMobileOtp()">Send OTP to mobile</button>
               <div id="rgMobileBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-rgMobileOtp">
-                  <div class="otp-sphere" data-sphere></div>
                   <div class="otp-title">Enter the code</div>
                   <div class="otp-sub">Enter the 6-digit code sent to your mobile.</div>
                   <div class="otp-boxes" data-target="rgMobileOtp" data-len="6"></div>
@@ -874,7 +917,6 @@
               <button class="btn-soft" id="rgEmailSend" onclick="startRegistration()" disabled>Send OTP to email</button>
               <div id="regOtpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-rgOtp">
-                  <div class="otp-sphere" data-sphere></div>
                   <div class="otp-title">Enter the code</div>
                   <div class="otp-sub">Enter the 6-digit code sent to your email.</div>
                   <div class="otp-boxes" data-target="rgOtp" data-len="6"></div>
@@ -993,11 +1035,6 @@
         <div class="tile t1"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15v-4M12 15V8M16 15v-6"/></svg></div>
         <h3>Monthly report</h3>
         <p>Present, absent, half day, late, total hours and average timings for any month.</p>
-      </article>
-      <article class="card">
-        <div class="tile t2"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg></div>
-        <h3>Admin and trainee roles</h3>
-        <p>Admins manage trainees, holidays and reports. Trainees sign in with Google and see only their own record.</p>
       </article>
     </div>
   </div>
@@ -1952,6 +1989,37 @@ function checkCaptcha(){
   btn.disabled = (inp.value !== CAPTCHA);
 }
 
+
+/* ---------------- theme (light / dark / device) ---------------- */
+function applyTheme(mode){
+  const m = mode || "system";
+  let real = m;
+  if (m === "system"){
+    real = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  document.documentElement.setAttribute("data-theme", real);
+  try { localStorage.setItem("cits_theme", m); } catch(e){}
+  const sel = document.getElementById("themeSel");
+  if (sel) sel.value = m;
+}
+function setTheme(v){ applyTheme(v); }
+
+(function initTheme(){
+  let saved = "system";
+  try { saved = localStorage.getItem("cits_theme") || "system"; } catch(e){}
+  applyTheme(saved);
+  if (window.matchMedia){
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handler = function(){
+      let cur = "system";
+      try { cur = localStorage.getItem("cits_theme") || "system"; } catch(e){}
+      if (cur === "system") applyTheme("system");
+    };
+    if (mq.addEventListener) mq.addEventListener("change", handler);
+    else if (mq.addListener) mq.addListener(handler);
+  }
+})();
+
 function showPortalSummary(d){
   const box = $("portalData");
   if (!box) return;
@@ -1964,7 +2032,8 @@ function showPortalSummary(d){
       box.classList.remove("hide");
       const shell = document.querySelector(".border-shell");
       if (shell) shell.classList.add("hide");
-      ["#top", "#features", "#how", ".band", ".cta", "footer"].forEach(function(sel){
+      ["#top", "#features", "#how", ".band", ".cta", "footer",
+       "header .links", "header a[href='#portal']", "#installBtn"].forEach(function(sel){
         document.querySelectorAll(sel).forEach(function(el){ el.classList.add("td-off"); });
       });
       window.scrollTo({ top: 0, behavior: "auto" });
@@ -2036,6 +2105,7 @@ function renderDash(dash){
       '<div class="td-stat"><span>Leave left</span><b class="b">' + (st.leaveLeft || 0) + "</b></div>" +
       '<div class="td-stat"><span>Attendance</span><b class="' + (low ? "r" : "g") + '">' + pct + "%</b></div>" +
     "</div>" +
+    '<div class="td-total">Total present: <b>' + (st.present || 0) + ' din</b> · Working days: <b>' + (st.workingDays || 0) + '</b> · Total hours: <b>' + (st.hours || 0) + '</b></div>' +
     '<div class="td-bar"><div class="td-fill' + (low ? " low" : "") + '" style="width:' + Math.min(100, pct) + '%"></div></div>' +
     '<div class="td-note">NSTI me <b>80%</b> attendance zaroori hai. Aapka: <b>' + pct + "%</b>" +
       (low ? " — " + (80 - pct).toFixed(1) + "% aur chahiye." : " — aap 80% se upar hain.") + "</div>" +
@@ -2146,8 +2216,12 @@ function tdFile(ev){
     fr.onload = function(){
       const rows = tdParseText(fr.result);
       TD.rows = rows;
-      tdSetMsg(rows.length ? rows.length + " rows mili. Save dabao." : "Is file me date nahi mili. CSV/XML me date column hona chahiye.", rows.length ? "ok" : "err");
-      const btn = $("tdSaveBtn"); if (btn) btn.disabled = !rows.length;
+      if (rows.length){
+        tdSetMsg(rows.length + " rows mili — upload ho raha hai...");
+        tdSave();
+      } else {
+        tdSetMsg("Is file me date nahi mili. CSV/XML me date column hona chahiye.", "err");
+      }
     };
     fr.readAsText(f);
     return;
@@ -2172,8 +2246,12 @@ function tdFile(ev){
         });
         const rows = tdParseText(res.data.text || "");
         TD.rows = rows;
-        tdSetMsg(rows.length ? rows.length + " rows mili. Save dabao." : "Screenshot me date nahi mili. Saaf screenshot lo ya CSV/XML use karo.", rows.length ? "ok" : "err");
-        const btn = $("tdSaveBtn"); if (btn) btn.disabled = !rows.length;
+        if (rows.length){
+          tdSetMsg(rows.length + " rows mili — upload ho raha hai...");
+          tdSave();
+        } else {
+          tdSetMsg("Screenshot me date nahi mili. Saaf screenshot lo ya CSV/XML use karo.", "err");
+        }
       }catch(e){
         tdSetMsg("OCR fail: " + (e.message || e) + " — CSV/XML try karo.", "err");
       }
