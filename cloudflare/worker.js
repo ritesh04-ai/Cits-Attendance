@@ -1255,8 +1255,8 @@ async function handle(request, env) {
 
     const rawLimit = url.searchParams.get("limit");
     const rawOffset = url.searchParams.get("offset");
-    if ((rawLimit !== null && !/^\\d+$/.test(rawLimit)) ||
-        (rawOffset !== null && !/^\\d+$/.test(rawOffset))) {
+    if ((rawLimit !== null && !/^[0-9]+$/.test(rawLimit)) ||
+        (rawOffset !== null && !/^[0-9]+$/.test(rawOffset))) {
       return json({ error: "limit and offset must be non-negative integers" }, 400);
     }
     const limit = rawLimit === null ? 5000 : Number(rawLimit);
