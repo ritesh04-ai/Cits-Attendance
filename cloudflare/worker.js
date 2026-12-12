@@ -326,7 +326,9 @@ async function hmacHex(secret, msg) {
 async function makeSession(env, email) {
   const exp = Date.now() + 7 * 24 * 3600 * 1000;
   const body = String(email).toLowerCase() + "|" + exp;
-  const sig = (await hmacHex(String(env.APP_TOKEN || "cits"), body)).slice(0, 32);
+  const secret = String(env.APP_TOKEN || "");
+  if (!secret) throw new Error("Server APP_TOKEN is not configured");
+  const sig = (await hmacHex(secret, body)).slice(0, 32);
   return btoa(body).replace(/=+$/, "") + "." + sig;
 }
 
@@ -339,7 +341,9 @@ async function readSession(env, token) {
     const email = body.slice(0, idx);
     const exp = Number(body.slice(idx + 1));
     if (!email || !exp || exp < Date.now()) return null;
-    const want = (await hmacHex(String(env.APP_TOKEN || "cits"), body)).slice(0, 32);
+    const secret = String(env.APP_TOKEN || "");
+    if (!secret) return null;
+    const want = (await hmacHex(secret, body)).slice(0, 32);
     return safeEqual(want, parts[1]) ? email : null;
   } catch (e) { return null; }
 }
