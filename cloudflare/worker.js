@@ -429,7 +429,7 @@ async function traineeDashboard(env, t, month) {
   const holidays = await allHolidays(env);
   const holSet = new Set(holidays.map((h) => h.date));
   const res = await env.DB.prepare(
-    "SELECT date, status, in_time, out_time, hours FROM attendance WHERE trainee_id = ? ORDER BY date"
+    "SELECT date, status, in_time, out_time FROM attendance WHERE trainee_id = ? ORDER BY date"
   ).bind(t.id).all();
   const byDate = {};
   for (const r of (res.results || [])) byDate[r.date] = r;
@@ -457,7 +457,7 @@ async function traineeDashboard(env, t, month) {
       else if (status === "LEAVE") leave += 1;
       else absent += 1;
     }
-    if (rec && rec.hours) hours += Number(rec.hours) || 0;
+    if (rec) hours += hoursBetween(rec.in_time || "", rec.out_time || "");
 
     cur = addDayIso(cur);
   }
@@ -483,8 +483,7 @@ async function traineeDashboard(env, t, month) {
 
     const inT = rec ? (rec.in_time || "") : "";
     const outT = rec ? (rec.out_time || "") : "";
-    const hFromRec = rec && rec.hours ? Number(rec.hours) : 0;
-    const hrs = hFromRec || hoursBetween(inT, outT);
+    const hrs = hoursBetween(inT, outT);
 
     const holName = isHoliday ? ((holidays.find(function (h) { return h.date === iso; }) || {}).name || "") : "";
 
@@ -611,7 +610,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-12-sheet2",
+      version: "2026-12-13-hoursfix",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
