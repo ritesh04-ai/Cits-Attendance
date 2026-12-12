@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>CITS Trainee — My Attendance</title>
+<meta name="theme-color" content="#0F4C81">
+<link rel="manifest" href="app-manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--navy:#0F4C81;--navy2:#0B2B4A;--ink:#0F1B26;--muted:#5B6B7A;--line:#E3E9F0;--bg:#F4F7FA;--card:#fff;--green:#1E7F4F;--red:#C0392B;--amber:#B45309}
+[data-theme="dark"]{--ink:#E7EEF6;--muted:#A9BCCE;--line:#243447;--bg:#0C141E;--card:#16222F;--green:#37B57A;--red:#E8695C;--amber:#E0A050}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.55}
+header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:15px;color:var(--navy)}
+.logo img{width:30px;height:30px;border-radius:8px}
+.spacer{flex:1}
+.iconbtn{width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
+.iconbtn svg{width:18px;height:18px}
+.wrap{max-width:560px;margin:0 auto;padding:14px 12px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+h1{font-size:20px;margin:0 0 4px;color:var(--navy);font-weight:800}
+[data-theme="dark"] h1{color:#BFDCF5}
+p.sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:12px 0 4px}
+input,select{width:100%;height:44px;border:1px solid var(--line);border-radius:11px;background:var(--card);color:var(--ink);font-family:inherit;font-size:15px;padding:0 12px;outline:none}
+input:focus,select:focus{border-color:var(--navy)}
+.btn{width:100%;height:46px;margin-top:14px;border:0;border-radius:11px;background:var(--navy);color:#fff;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
+.btn:disabled{opacity:.5}
+.msg{font-size:12.5px;color:var(--muted);margin-top:10px;min-height:16px}
+.msg.err{color:var(--red)}.msg.ok{color:var(--green)}
+.hide{display:none !important}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat span{display:block;font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.stat b{font-size:21px;font-weight:800;display:block;margin-top:2px}
+.bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:14px 0 6px}
+.fill{height:100%;background:var(--green);border-radius:99px;transition:width .5s}
+.fill.low{background:var(--red)}
+.note{font-size:12.5px;color:var(--muted);line-height:1.5}
+.note b{color:var(--navy)}
+[data-theme="dark"] .note b{color:#8FC4F0}
+.total{font-size:12.5px;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 11px;margin-top:12px}
+.total b{color:var(--navy)}
+[data-theme="dark"] .total b{color:#8FC4F0}
+.leave{margin-top:12px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.lrow{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);padding:3px 0}
+.lrow b{color:var(--ink);font-weight:800}
+.lnote{margin-top:8px;background:#EAF1FA;color:var(--navy);border-radius:9px;padding:8px 10px;font-size:12px;line-height:1.45}
+[data-theme="dark"] .lnote{background:#17324A;color:#BFDCF5}
+.upload{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.filelabel{flex:1;min-width:150px;display:flex;align-items:center;justify-content:center;height:44px;border:1px dashed var(--line);border-radius:11px;background:var(--card);color:var(--navy);font-size:13px;font-weight:700;cursor:pointer}
+[data-theme="dark"] .filelabel{color:#8FC4F0}
+.filelabel input{display:none}
+.savebtn{height:44px;padding:0 16px;border:0;border-radius:11px;background:var(--navy);color:#fff;font-weight:800;font-size:13px;cursor:pointer}
+.monthbar{display:flex;align-items:center;gap:8px;margin-top:16px}
+.monthbar label{margin:0;font-size:12px}
+.monthbar select{height:36px;width:auto;font-size:13px;font-weight:700}
+.count{margin-left:auto;font-size:11.5px;color:var(--muted)}
+.tablewrap{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:420px;background:var(--card)}
+table{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed}
+th{background:var(--bg);color:var(--navy);font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.2px;padding:6px 3px;text-align:left;position:sticky;top:0}
+[data-theme="dark"] th{color:#8FC4F0}
+td{padding:6px 3px;border-bottom:1px solid var(--line);color:var(--ink);vertical-align:middle;word-break:break-word}
+td .wd{font-size:9.5px;color:var(--muted)}
+tbody tr:nth-child(even){background:rgba(15,76,129,.03)}
+.chip{font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.chip.p{background:#E6F5EC;color:#1E7F4F}
+.chip.a{background:#FDECEA;color:#C0392B}
+.chip.l{background:#FFF4DE;color:#B26B00}
+.chip.h{background:#EAF1FA;color:#0F4C81}
+.chip.w{background:#F1F3F6;color:#6B7C8C}
+[data-theme="dark"] .chip.p{background:#10361F;color:#7BE3AC}
+[data-theme="dark"] .chip.a{background:#3A1712;color:#F09182}
+[data-theme="dark"] .chip.l{background:#3A2A0E;color:#F0C070}
+[data-theme="dark"] .chip.h{background:#14304A;color:#8FC4F0}
+[data-theme="dark"] .chip.w{background:#22303D;color:#A9BCCE}
+.name{font-size:19px;font-weight:800;color:var(--navy)}
+[data-theme="dark"] .name{color:#FFFFFF}
+[data-theme="dark"] .name{color:#8FC4F0}
+.meta{font-size:12px;color:var(--muted);margin-top:2px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><img src="icon-192.png" alt="CITS"> CITS Attendance</div>
+  <div class="spacer"></div>
+  <button class="iconbtn" id="themeBtn" onclick="cycleTheme()" aria-label="Theme">
+    <svg id="ti-sys" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+    <svg id="ti-light" class="hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+    <svg id="ti-dark" class="hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+  <button class="iconbtn hide" id="outBtn" onclick="signOut()" aria-label="Sign out">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+  </button>
+</header>
+
+<div class="wrap">
+
+  <!-- LOGIN -->
+  <section id="loginView" class="card">
+    <h1>Sign in</h1>
+    <p class="sub">Use the email or mobile number and password you set on the website.</p>
+    <label for="idIn">Email or mobile</label>
+    <input id="idIn" type="text" autocomplete="username" placeholder="you@example.com">
+    <label for="pwIn">Password</label>
+    <input id="pwIn" type="password" autocomplete="current-password" placeholder="••••••••">
+    <button class="btn" id="loginBtn" onclick="doLogin()">Sign in</button>
+    <div class="msg" id="loginMsg"></div>
+    <p class="sub" style="margin-top:14px">New trainee? Register on the website first, then sign in here.</p>
+  </section>
+
+  <!-- DASHBOARD -->
+  <section id="dashView" class="hide">
+    <div class="card">
+      <div class="name" id="dName">—</div>
+      <div class="meta" id="dMeta">—</div>
+
+      <div class="stats">
+        <div class="stat"><span>Present</span><b id="sPresent" style="color:var(--green)">0</b></div>
+        <div class="stat"><span>Absent</span><b id="sAbsent" style="color:var(--red)">0</b></div>
+        <div class="stat"><span>Leave left</span><b id="sLeave" style="color:var(--navy)">0</b></div>
+        <div class="stat"><span>Attendance</span><b id="sPct">0%</b></div>
+      </div>
+
+      <div class="total" id="dTotal">—</div>
+      <div class="bar"><div class="fill" id="dBar" style="width:0%"></div></div>
+      <div class="note" id="dNote">—</div>
+
+      <div class="leave">
+        <div class="lrow"><span>Total leave (session)</span><b id="lTotal">38 days</b></div>
+        <div class="lrow"><span>Used</span><b id="lUsed">0 days</b></div>
+        <div class="lrow"><span>Remaining</span><b id="lLeft" style="color:var(--green)">0 days</b></div>
+        <div class="lnote" id="lNote">—</div>
+      </div>
+
+      <div class="upload">
+        <label class="filelabel">Choose screenshot / XML
+          <input type="file" accept="image/*,.xml,.csv,.txt" onchange="onFile(event)">
+        </label>
+        <button class="savebtn" id="saveBtn" onclick="saveRows()" disabled>Save</button>
+      </div>
+      <div class="msg" id="upMsg"></div>
+
+      <div class="monthbar">
+        <label for="monthSel">Month</label>
+        <select id="monthSel" onchange="loadMonth(this.value)"></select>
+        <span class="count" id="dayCount"></span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>#</th><th>Date</th><th>In Loc</th><th>Out Loc</th><th>In</th><th>Out</th><th>Stay</th><th>Status</th></tr></thead>
+          <tbody id="rowsBody"><tr><td colspan="8">No records</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+const API = "https://citsattendance2.riteshsayam2004.workers.dev";
+const DAY = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+let SESSION = "";
+try { SESSION = localStorage.getItem("cits_app_session") || ""; } catch(e){}
+
+/* ---------- theme ---------- */
+function applyTheme(mode){
+  const m = mode || "system";
+  let real = m;
+  if (m === "system" && window.matchMedia) real = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", real);
+  try { localStorage.setItem("cits_app_theme", m); } catch(e){}
+  document.getElementById("ti-sys").classList.toggle("hide", m !== "system");
+  document.getElementById("ti-light").classList.toggle("hide", m !== "light");
+  document.getElementById("ti-dark").classList.toggle("hide", m !== "dark");
+}
+function cycleTheme(){
+  let cur = "system";
+  try { cur = localStorage.getItem("cits_app_theme") || "system"; } catch(e){}
+  applyTheme(cur === "system" ? "light" : (cur === "light" ? "dark" : "system"));
+}
+(function(){
+  let t = "system";
+  try { t = localStorage.getItem("cits_app_theme") || "system"; } catch(e){}
+  applyTheme(t);
+})();
+
+/* ---------- helpers ---------- */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function msg(id, txt, kind){ const el = $(id); if (!el) return; el.textContent = txt || ""; el.className = "msg" + (kind ? " " + kind : ""); }
+
+async function api(path, body){
+  const r = await fetch(API + path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {})
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+}
+
+/* ---------- login ---------- */
+async function doLogin(){
+  const id = ($("idIn").value || "").trim();
+  const pw = $("pwIn").value || "";
+  if (!id || !pw){ msg("loginMsg", "Enter your email / mobile and password.", "err"); return; }
+  $("loginBtn").disabled = true;
+  msg("loginMsg", "Signing in...");
+  try{
+    const d = await api("/api/password-login", { id: id, password: pw });
+    SESSION = d.session || "";
+    try { localStorage.setItem("cits_app_session", SESSION); } catch(e){}
+    if (d.dash) showDash(d.dash);
+    else { const m = await api("/api/me", { session: SESSION }); showDash(m); }
+    msg("loginMsg", "");
+  }catch(e){
+    msg("loginMsg", e.message, "err");
+  }finally{
+    $("loginBtn").disabled = false;
+  }
+}
+
+function signOut(){
+  SESSION = "";
+  try { localStorage.removeItem("cits_app_session"); } catch(e){}
+  $("dashView").classList.add("hide");
+  $("loginView").classList.remove("hide");
+  $("outBtn").classList.add("hide");
+  $("pwIn").value = "";
+}
+
+/* ---------- dashboard ---------- */
+function showDash(dash){
+  $("loginView").classList.add("hide");
+  $("dashView").classList.remove("hide");
+  $("outBtn").classList.remove("hide");
+  renderDash(dash);
+  window.scrollTo({ top: 0 });
+}
+
+function renderDash(dash){
+  const t = dash.trainee || {}, st = dash.stats || {};
+  const pct = Number(st.percent || 0);
+  const low = pct < 80;
+
+  $("dName").textContent = t.name || "—";
+  $("dMeta").textContent = "CITS: " + (t.roll || "—") + " · " + (t.batch || "—");
+
+  $("sPresent").textContent = st.present || 0;
+  $("sAbsent").textContent = st.absent || 0;
+  $("sLeave").textContent = st.leaveLeft || 0;
+  $("sPct").textContent = pct + "%";
+  $("sPct").style.color = low ? "var(--red)" : "var(--green)";
+
+  $("dTotal").innerHTML = "Total present: <b>" + (st.present || 0) + " days</b> · Working days: <b>" + (st.workingDays || 0) + "</b> · Total hours: <b>" + (st.hours || 0) + "</b>";
+  $("dBar").style.width = Math.min(100, pct) + "%";
+  $("dBar").className = "fill" + (low ? " low" : "");
+  $("dNote").innerHTML = "NSTI requires <b>80%</b> attendance. Yours: <b>" + pct + "%</b>" +
+    (low ? " — " + (80 - pct).toFixed(1) + "% more needed." : " — you are above 80%.");
+
+  $("lTotal").textContent = (st.totalLeave || 38) + " days";
+  $("lUsed").textContent = (st.leaveUsed || 0) + " days";
+  $("lLeft").textContent = (st.leaveLeft || 0) + " days";
+  $("lNote").textContent = "You can take " + (st.safeLeaves || 0) + " more days off and still keep 80% attendance.";
+
+  const sel = $("monthSel");
+  const months = (dash.months || []).slice().reverse();
+  sel.innerHTML = months.map(m => '<option value="' + m + '"' + (m === dash.month ? " selected" : "") + ">" + m + "</option>").join("");
+
+  const days = dash.days || [];
+  $("dayCount").textContent = days.length + " days";
+  $("rowsBody").innerHTML = days.length ? days.map(function(x, i){
+    const s = String(x.status || "");
+    let chip = '<span class="chip w">WEEKEND</span>';
+    if (s === "PRESENT") chip = '<span class="chip p">PRESENT</span>';
+    else if (s === "ABSENT") chip = '<span class="chip a">ABSENT</span>';
+    else if (s === "LEAVE") chip = '<span class="chip l">LEAVE</span>';
+    else if (s === "HALF") chip = '<span class="chip p">HALF</span>';
+    else if (s === "HOLIDAY") chip = '<span class="chip h">HOLIDAY</span>';
+    else if (s === "UPCOMING") chip = '<span class="chip w">—</span>';
+    const d = new Date(x.date + "T00:00:00Z");
+    const dt = String(d.getUTCDate()).padStart(2,"0") + "-" + String(d.getUTCMonth()+1).padStart(2,"0") + "-" + d.getUTCFullYear();
+    const h = Number(x.hours || 0);
+    const hrs = h > 0 ? h.toFixed(2) : "—";
+    return "<tr><td>" + (i+1) + "</td><td>" + dt + '<div class="wd">' + (DAY[x.weekday] || "") + "</div></td>" +
+      "<td>" + esc(x.locationIn || "—") + "</td><td>" + esc(x.locationOut || "—") + "</td>" +
+      "<td>" + esc(x.in || "—") + "</td><td>" + esc(x.out || "—") + "</td>" +
+      "<td>" + hrs + "</td><td>" + chip + "</td></tr>";
+  }).join("") : '<tr><td colspan="8">No records</td></tr>';
+}
+
+async function loadMonth(m){
+  msg("upMsg", "Loading month...");
+  try{
+    const d = await api("/api/me", { session: SESSION, month: m });
+    renderDash(d);
+    msg("upMsg", "");
+  }catch(e){ msg("upMsg", e.message, "err"); }
+}
+
+/* ---------- upload ---------- */
+let PENDING = [];
+
+function parseDate(t){
+  const s = String(t || "");
+  let m = s.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if (m) return m[1] + "-" + String(m[2]).padStart(2,"0") + "-" + String(m[3]).padStart(2,"0");
+  m = s.match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);
+  if (m) return m[3] + "-" + String(m[2]).padStart(2,"0") + "-" + String(m[1]).padStart(2,"0");
+  return "";
+}
+function parseText(text){
+  const out = [];
+  String(text || "").split(/\r?\n/).forEach(function(line){
+    const date = parseDate(line);
+    if (!date) return;
+    const times = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g) || [];
+    const up = line.toUpperCase();
+    let status = "PRESENT";
+    if (/ABSENT/.test(up) && !/PRESENT/.test(up)) status = "ABSENT";
+    if (/LEAVE|CHUTTI/.test(up)) status = "LEAVE";
+    if (/HALF/.test(up)) status = "HALF";
+    out.push({ date: date, status: status,
+      in: times[0] ? times[0].replace(".", ":") : "",
+      out: times[1] ? times[1].replace(".", ":") : "" });
+  });
+  return out;
+}
+
+function onFile(ev){
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const isImg = /^image\//.test(f.type);
+  msg("upMsg", isImg ? "Uploading screenshot..." : "Reading file...");
+  if (!isImg){
+    const fr = new FileReader();
+    fr.onload = function(){
+      const rows = parseText(fr.result);
+      PENDING = rows;
+      if (rows.length) saveRows();
+      else msg("upMsg", "No date found in this file.", "err");
+    };
+    fr.readAsText(f);
+    return;
+  }
+  const fr = new FileReader();
+  fr.onload = function(){
+    const img = new Image();
+    img.onload = async function(){
+      try{
+        if (!window.Tesseract){
+          await new Promise(function(res, rej){
+            const sc = document.createElement("script");
+            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+            sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
+          });
+        }
+        const MAXW = 1000;
+        let src = img;
+        if (img.width > MAXW){
+          const k = MAXW / img.width;
+          const cv = document.createElement("canvas");
+          cv.width = MAXW; cv.height = Math.round(img.height * k);
+          cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+          src = cv;
+        }
+        const res = await Tesseract.recognize(src, "eng");
+        const rows = parseText(res.data.text || "");
+        PENDING = rows;
+        if (rows.length) saveRows();
+        else msg("upMsg", "No date found in the screenshot.", "err");
+      }catch(e){ msg("upMsg", "Could not read the screenshot: " + e.message, "err"); }
+    };
+    img.src = fr.result;
+  };
+  fr.readAsDataURL(f);
+}
+
+async function saveRows(){
+  if (!PENDING.length) return;
+  $("saveBtn").disabled = true;
+  msg("upMsg", PENDING.length + " rows found — uploading...");
+  try{
+    const d = await api("/api/my-attendance/save", { session: SESSION, rows: PENDING, month: $("monthSel").value });
+    PENDING = [];
+    renderDash(d);
+    msg("upMsg", (d.saved || 0) + " rows saved.", "ok");
+  }catch(e){
+    msg("upMsg", "Save failed: " + e.message, "err");
+  }finally{
+    $("saveBtn").disabled = false;
+  }
+}
+
+/* auto login if session exists */
+(async function(){
+  if (!SESSION) return;
+  try{
+    const d = await api("/api/me", { session: SESSION });
+    showDash(d);
+  }catch(e){
+    SESSION = "";
+    try { localStorage.removeItem("cits_app_session"); } catch(err){}
+  }
+})();
+</script>
+</body>
+</html>
