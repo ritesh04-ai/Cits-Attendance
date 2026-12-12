@@ -325,7 +325,8 @@
   @media(prefers-reduced-motion:reduce){.otp-sphere .ring,.otp-sphere .d i{animation:none}}
   /* ================= auth card (emerald + gold) ================= */
   .portal{padding:56px 0 70px}
-  .auth-wrap{display:flex;justify-content:center}
+  .auth-wrap{display:flex;justify-content:center;flex-wrap:wrap}
+  #portalData{width:100%;flex:1 1 100%;min-width:0;max-width:820px}
   .border-shell{
     width:100%;max-width:820px;padding:1.5px;border-radius:22px;
     background:linear-gradient(135deg,rgba(253,227,184,.95),rgba(255,153,51,.45) 45%,rgba(15,76,129,.26));
@@ -760,7 +761,6 @@
             </div>
 
             <div class="hint" id="loginMsg"></div>
-            <div id="portalData" class="hide" style="text-align:left"></div>
           </section>
 
           <!-- ================= REGISTER ================= -->
@@ -923,6 +923,7 @@
         </div>
       </div>
     </div>
+    <div id="portalData" class="hide" style="text-align:left"></div>
 
 
     <div id="settingsView" class="hide" style="margin-top:18px">
