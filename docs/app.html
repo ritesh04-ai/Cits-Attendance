@@ -142,6 +142,7 @@ tbody tr:nth-child(even){background:rgba(15,76,129,.03)}
           <input type="file" accept="image/*,.xml,.csv,.txt" onchange="onFile(event)">
         </label>
         <button class="savebtn" id="saveBtn" onclick="saveRows()" disabled>Save</button>
+        <button class="savebtn" onclick="deleteMonth()" style="background:#FDECEA;color:#B42318">Delete</button>
       </div>
       <div class="msg" id="upMsg"></div>
 
@@ -326,15 +327,19 @@ function parseText(text){
   String(text || "").split(/\r?\n/).forEach(function(line){
     const date = parseDate(line);
     if (!date) return;
-    const times = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g) || [];
+    let times = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)[:.]([0-5]\d)\b/g) || [];
+    if (times.length < 2){
+      const short = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g) || [];
+      times = short.length >= times.length ? short : times;
+    }
     const up = line.toUpperCase();
     let status = "PRESENT";
     if (/ABSENT/.test(up) && !/PRESENT/.test(up)) status = "ABSENT";
     if (/LEAVE|CHUTTI/.test(up)) status = "LEAVE";
     if (/HALF/.test(up)) status = "HALF";
     out.push({ date: date, status: status,
-      in: times[0] ? times[0].replace(".", ":") : "",
-      out: times[1] ? times[1].replace(".", ":") : "" });
+      in: times[0] ? times[0].replace(/\./g, ":") : "",
+      out: times[1] ? times[1].replace(/\./g, ":") : "" });
   });
   return out;
 }
@@ -367,7 +372,7 @@ function onFile(ev){
             sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
           });
         }
-        const MAXW = 1000;
+        const MAXW = 800;
         let src = img;
         if (img.width > MAXW){
           const k = MAXW / img.width;
@@ -376,7 +381,7 @@ function onFile(ev){
           cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
           src = cv;
         }
-        const res = await Tesseract.recognize(src, "eng");
+        const res = await Tesseract.recognize(src, "eng", { tessedit_pageseg_mode: "6" });
         const rows = parseText(res.data.text || "");
         PENDING = rows;
         if (rows.length) saveRows();
@@ -386,6 +391,17 @@ function onFile(ev){
     img.src = fr.result;
   };
   fr.readAsDataURL(f);
+}
+
+async function deleteMonth(){
+  const m = document.getElementById("monthSel").value;
+  if (!m || !confirm("Delete all attendance rows for " + m + "?")) return;
+  msg("upMsg", "Deleting " + m + "...");
+  try{
+    const d = await api("/api/my-attendance/delete", { session: SESSION, month: m });
+    renderDash(d);
+    msg("upMsg", "Deleted " + (d.deleted || 0) + " rows.", "ok");
+  }catch(e){ msg("upMsg", "Delete failed: " + e.message, "err"); }
 }
 
 async function saveRows(){

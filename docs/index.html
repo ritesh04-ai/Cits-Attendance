@@ -482,9 +482,14 @@
   /* ---------- trainee dashboard ---------- */
 
   /* ---------- theme ---------- */
-  [data-theme="dark"] .td-name{color:#FFFFFF !important;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+  [data-theme="dark"] .td-name{color:#EAF4FF !important}
   [data-theme="dark"] .td-sub{color:#C8D8E6 !important}
-  [data-theme="dark"] .td-note{color:#CFE0EE !important}
+  [data-theme="dark"] .td-note{color:#BFD4E6 !important}
+  [data-theme="dark"] .td-stat b.g{color:#4ADE80 !important}
+  [data-theme="dark"] .td-stat b.r{color:#F87171 !important}
+  [data-theme="dark"] .td-stat b.b{color:#7CC4F5 !important}
+  [data-theme="dark"] .td-leave-row b{color:#EAF4FF !important}
+  [data-theme="dark"] .td-leave-note{color:#CFE6FA !important}
   [data-theme="dark"] .td-leave-row span,
   [data-theme="dark"] .td-note,
   [data-theme="dark"] .td-session,
@@ -583,6 +588,11 @@
   .td-upload{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
   .td-file{flex:1;min-width:150px;display:flex;align-items:center;justify-content:center;height:42px;border:1px dashed #B9C9D8;border-radius:11px;background:#fff;color:#0F4C81;font-size:13px;font-weight:700;cursor:pointer}
   .td-file input{display:none}
+  .td-del{
+    height:42px;padding:0 16px;border-radius:11px;border:1px solid #F0C9C4;background:#FDECEA;
+    color:#B42318;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
+  }
+  [data-theme="dark"] .td-del{background:#3A1712;border-color:#5A2A22;color:#F09182}
   .td-save{height:42px;padding:0 16px;border-radius:11px;border:0;background:#0F4C81;color:#fff;font-size:13px;font-weight:800;cursor:pointer}
   .td-save:disabled{opacity:.5}
   .td-session{font-size:11.5px;color:#5B6B7A;background:#F6F9FC;border:1px solid #E4ECF3;border-radius:10px;padding:7px 10px;margin-top:10px;line-height:1.5}
@@ -2260,17 +2270,23 @@ function tdParseText(text){
   for (const line of lines){
     const date = tdParseDate(line);
     if (!date) continue;
-    const times = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g) || [];
+    /* pehle HH:MM:SS, phir HH:MM */
+    let times = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)[:.]([0-5]\d)\b/g) || [];
+    if (times.length < 2){
+      const short = line.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/g) || [];
+      times = short.length >= times.length ? short : times;
+    }
     const up = line.toUpperCase();
     let status = "PRESENT";
-    if (/ABSENT|A\b/.test(up) && !/PRESENT/.test(up)) status = "ABSENT";
+    if (/ABSENT|\bA\b/.test(up) && !/PRESENT|CLOSED/.test(up)) status = "ABSENT";
     if (/LEAVE|CHUTTI/.test(up)) status = "LEAVE";
     if (/HALF/.test(up)) status = "HALF";
+    const norm = function(v){ return v.replace(/\./g, ":"); };
     out.push({
       date: date,
       status: status,
-      in: times[0] ? times[0].replace(".", ":") : "",
-      out: times[1] ? times[1].replace(".", ":") : ""
+      in: times[0] ? norm(times[0]) : "",
+      out: times[1] ? norm(times[1]) : ""
     });
   }
   return out;
@@ -2312,7 +2328,7 @@ function tdFile(ev){
           });
         }
         /* speed: image chhoti karo (max 1000px) - OCR 3-4x fast */
-        const MAXW = 1000;
+        const MAXW = 800;
         let src = img;
         if (img.width > MAXW){
           const sc = MAXW / img.width;
@@ -2324,7 +2340,7 @@ function tdFile(ev){
           src = cv;
         }
         tdSetMsg("Uploading screenshot...");
-        const res = await Tesseract.recognize(src, "eng");
+        const res = await Tesseract.recognize(src, "eng", { tessedit_pageseg_mode: "6" });
         const rows = tdParseText(res.data.text || "");
         TD.rows = rows;
         if (rows.length){
@@ -2340,6 +2356,23 @@ function tdFile(ev){
     img.src = fr.result;
   };
   fr.readAsDataURL(f);
+}
+
+async function tdDeleteMonth(){
+  const m = TD.dash && TD.dash.month ? TD.dash.month : "";
+  if (!m) return;
+  if (!confirm("Delete all attendance rows for " + m + "?")) return;
+  tdSetMsg("Deleting " + m + "...");
+  try{
+    const r = await fetch(CONFIG.server + "/api/my-attendance/delete", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: ID_TOKEN || "", session: TD.session || "", month: m })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    renderDash(d);
+    tdSetMsg("Deleted " + (d.deleted || 0) + " rows.", "ok");
+  }catch(e){ tdSetMsg("Delete failed: " + e.message, "err"); }
 }
 
 async function tdSave(){
