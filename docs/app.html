@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src blob:; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>CITS Trainee — My Attendance</title>
@@ -422,10 +423,11 @@ async function saveRows(){
   $("saveBtn").disabled = true;
   msg("upMsg", PENDING.length + " rows found — uploading...");
   try{
-    const d = await api("/api/my-attendance/save", { session: SESSION, rows: PENDING, month: $("monthSel").value });
+    const fm = PENDING[0] && PENDING[0].date ? String(PENDING[0].date).slice(0,7) : "";
+    const d = await api("/api/my-attendance/save", { session: SESSION, rows: PENDING, month: fm || $("monthSel").value });
     PENDING = [];
     renderDash(d);
-    msg("upMsg", (d.saved || 0) + " rows saved.", "ok");
+    msg("upMsg", (d.saved || 0) + " rows saved" + (fm ? " for " + fm : "") + ".", "ok");
   }catch(e){
     msg("upMsg", "Save failed: " + e.message, "err");
   }finally{
