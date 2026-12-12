@@ -482,9 +482,9 @@
   /* ---------- trainee dashboard ---------- */
 
   /* ---------- theme ---------- */
-  [data-theme="dark"] .td-name{color:#EAF4FF !important}
-  [data-theme="dark"] .td-sub{color:#C8D8E6 !important}
-  [data-theme="dark"] .td-note{color:#BFD4E6 !important}
+  [data-theme="dark"] .td-name{color:#FFD79A !important;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+  [data-theme="dark"] .td-sub{color:#AFC6D8 !important}
+  [data-theme="dark"] .td-note{color:#D5E5F2 !important}
   [data-theme="dark"] .td-stat b.g{color:#4ADE80 !important}
   [data-theme="dark"] .td-stat b.r{color:#F87171 !important}
   [data-theme="dark"] .td-stat b.b{color:#7CC4F5 !important}
@@ -544,6 +544,16 @@
     --shadow:0 12px 32px rgba(0,0,0,.45); --shadow-sm:0 1px 2px rgba(0,0,0,.35);
   }
   [data-theme="dark"] body{background:var(--bg);color:var(--ink)}
+  [data-theme="dark"] .portal{background:var(--bg);border-top-color:var(--line);border-bottom-color:var(--line)}
+  [data-theme="dark"] #features,[data-theme="dark"] #how,[data-theme="dark"] .band,
+  [data-theme="dark"] section,[data-theme="dark"] .wrap{background-color:var(--bg)}
+  [data-theme="dark"] .auth-wrap,[data-theme="dark"] #portalData{background:transparent}
+  [data-theme="dark"] .td-table{background:var(--card);border-color:var(--line)}
+  [data-theme="dark"] .td-sheet th{background:#1B2836}
+  [data-theme="dark"] .td-monthbar select{background:#16222F}
+  [data-theme="dark"] .td-file{background:#16222F;border-color:#2E4358}
+  [data-theme="dark"] footer{background:#0A1119;border-top-color:var(--line)}
+
   [data-theme="dark"] .card,
   [data-theme="dark"] .login,
   [data-theme="dark"] .td-table,
@@ -2255,12 +2265,26 @@ function tdSetMsg(txt, kind){
   m.className = "td-msg" + (kind ? " " + kind : "");
 }
 
+const TD_MON = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
+
 function tdParseDate(str){
   const t = String(str || "").trim();
   let m = t.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
   if (m) return m[1] + "-" + String(m[2]).padStart(2,"0") + "-" + String(m[3]).padStart(2,"0");
   m = t.match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);
   if (m) return m[3] + "-" + String(m[2]).padStart(2,"0") + "-" + String(m[1]).padStart(2,"0");
+  /* 01 Oct 2026  /  01-Oct-2026  /  01 Oct, 2026 */
+  m = t.match(/(\d{1,2})[\s\-\/.]+([A-Za-z]{3,9})[\s,\-\/.]+(\d{4})/);
+  if (m){
+    const mo = TD_MON[String(m[2]).toLowerCase().slice(0,3)];
+    if (mo) return m[3] + "-" + String(mo).padStart(2,"0") + "-" + String(m[1]).padStart(2,"0");
+  }
+  /* Oct 01, 2026  /  October 1 2026 */
+  m = t.match(/([A-Za-z]{3,9})[\s\-\/.]+(\d{1,2})[\s,\-\/.]+(\d{4})/);
+  if (m){
+    const mo = TD_MON[String(m[1]).toLowerCase().slice(0,3)];
+    if (mo) return m[3] + "-" + String(mo).padStart(2,"0") + "-" + String(m[2]).padStart(2,"0");
+  }
   return "";
 }
 
@@ -2328,7 +2352,7 @@ function tdFile(ev){
           });
         }
         /* speed: image chhoti karo (max 1000px) - OCR 3-4x fast */
-        const MAXW = 800;
+        const MAXW = 1100;
         let src = img;
         if (img.width > MAXW){
           const sc = MAXW / img.width;
