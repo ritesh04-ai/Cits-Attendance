@@ -457,7 +457,6 @@ async function load(){
 
     await loadHolidays();
     await loadRegs();
-    msg.textContent = 'Loaded: '+s.rows.length+' trainees | '+month+' me '+s.rows[0]?.holidays||0;
     msg.textContent = 'Loaded: '+s.rows.length+' trainees, '+t.rows.length+' records aaj';
   }catch(e){ msg.textContent = 'Error: '+e.message+' (token check karo)'; }
 }
@@ -469,8 +468,8 @@ async function loadRegs(){
       const st = (r.status || 'pending');
       const cls = st === 'approved' ? 'p' : (st === 'rejected' ? 'a' : 'l');
       const btns = st === 'pending'
-        ? '<button onclick="approveReg(\'' + r.email + '\',\'approve\')">Approve</button> ' +
-          '<button class="ghost" onclick="approveReg(\'' + r.email + '\',\'reject\')">Reject</button>'
+        ? '<button data-email="' + esc(r.email) + '" data-action="approve">Approve</button> ' +
+          '<button class="ghost" data-email="' + esc(r.email) + '" data-action="reject">Reject</button>'
         : '';
       return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.citsRegNo || '') + '</td>' +
         '<td>' + esc(r.institute || '-') + '</td>' +
@@ -494,7 +493,7 @@ async function loadHolidays(){
   const h = await api('/api/holidays');
   document.getElementById('holidays').innerHTML = h.holidays.length ? h.holidays.map(x=>
     '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td>'+
-    '<td><button class="ghost" onclick="delHoliday(\\''+x.date+'\\')">Hatao</button></td></tr>').join('')
+    '<td><button class="ghost" data-date="'+esc(x.date)+'">Hatao</button></td></tr>').join('')
     : '<tr><td colspan="3" class="muted">Koi holiday nahi</td></tr>';
 }
 async function addHoliday(){
@@ -510,6 +509,14 @@ async function delHoliday(date){
   try{ await api('/api/holidays', {method:'POST', body: JSON.stringify({action:'remove', date})}); await loadHolidays(); }
   catch(e){ alert('Hata nahi paye: '+e.message); }
 }
+document.getElementById('regs').addEventListener('click', event => {
+  const button = event.target.closest('button[data-email][data-action]');
+  if (button) approveReg(button.dataset.email, button.dataset.action);
+});
+document.getElementById('holidays').addEventListener('click', event => {
+  const button = event.target.closest('button[data-date]');
+  if (button) delHoliday(button.dataset.date);
+});
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 load();
 </script>
