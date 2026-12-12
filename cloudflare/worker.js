@@ -964,6 +964,35 @@ async function handle(request, env) {
     return json(Object.assign({ ok: true, saved: stmts.length }, d));
   }
 
+  if (method === "POST" && p === "/api/admin/import-attendance") {
+    const b = await body();
+    let guser;
+    try { guser = await verifyGoogleToken(env, String(b.idToken || "")); }
+    catch (e) { return json({ error: e.message }, 401); }
+    if (!adminEmails(env).includes(guser.email)) return json({ error: "Admin access required" }, 403);
+    const records = Array.isArray(b.records) ? b.records.slice(0, 500) : [];
+    if (!records.length) return json({ error: "No attendance rows supplied" }, 400);
+    const trainees = await env.DB.prepare("SELECT id, name, roll FROM trainees WHERE active = 1").all();
+    const norm = v => String(v || "").trim().toLowerCase().replace(/\\s+/g, " ");
+    const byName = new Map();
+    for (const t of (trainees.results || [])) { byName.set(norm(t.name), t); if (t.roll) byName.set(norm(t.roll), t); }
+    const now = new Date().toISOString(), stmts = [];
+    let skipped = 0;
+    for (const rec of records) {
+      const t = byName.get(norm(rec.name));
+      const date = String(rec.date || b.date || todayIso()).slice(0, 10);
+      if (!t || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) { skipped++; continue; }
+      const raw = String(rec.status || "PRESENT").toUpperCase();
+      const status = ["PRESENT","ABSENT","LEAVE","HALF","HALF_DAY"].includes(raw) ? (raw === "HALF_DAY" ? "HALF" : raw) : "PRESENT";
+      const inTime = String(rec.in || "").slice(0, 8), outTime = String(rec.out || "").slice(0, 8);
+      stmts.push(env.DB.prepare(
+        "INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, source, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET in_time=excluded.in_time, out_time=excluded.out_time, status=excluded.status, source='admin-import', updated_at=excluded.updated_at"
+      ).bind(t.id + "|" + date, t.id, date, inTime, outTime, status, "admin-import", now));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ ok: true, saved: stmts.length, skipped });
+  }
+
   if (method === "POST" && p === "/api/web-attendance") {
     const b = await body();
     let guser;
