@@ -610,7 +610,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-13-hoursfix",
+      version: "2026-12-13-delbtn",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -963,6 +963,24 @@ async function handle(request, env) {
     return json(Object.assign({ ok: true, saved: stmts.length }, d));
   }
 
+  if (method === "POST" && p === "/api/my-attendance/delete") {
+    const b = await body();
+    let guser;
+    try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
+    const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
+    if (!t) return json({ error: "No trainee record is linked to your account yet." }, 404);
+
+    const month = String(b.month || "");
+    if (!/^\d{4}-\d{2}$/.test(month)) return json({ error: "Valid month required (YYYY-MM)" }, 400);
+
+    const r = await env.DB.prepare(
+      "DELETE FROM attendance WHERE trainee_id = ? AND substr(date,1,7) = ?"
+    ).bind(t.id, month).run();
+
+    const d = await traineeDashboard(env, t, month);
+    return json(Object.assign({ ok: true, deleted: (r.meta && r.meta.changes) || 0 }, d));
+  }
+
   if (method === "POST" && p === "/api/admin/import-attendance") {
     const b = await body();
     let guser;
@@ -1030,6 +1048,47 @@ async function handle(request, env) {
         gender: x.gender, institute: x.institute, instituteAddress: x.institute_city,
         status: x.status, via: x.via, createdAt: x.created_at
       }))
+    });
+  }
+
+  if (method === "GET" && p === "/api/admin/stats") {
+    const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations").first();
+    const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations WHERE status = 'pending'").first();
+    const approved = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations WHERE status = 'approved'").first();
+    const trainees = await env.DB.prepare("SELECT COUNT(*) AS n FROM trainees WHERE active = 1").first();
+    const users = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    const attendance = await env.DB.prepare("SELECT COUNT(*) AS n FROM attendance").first();
+
+    const recentUsers = await env.DB.prepare(
+      "SELECT email, name, last_seen FROM users ORDER BY last_seen DESC LIMIT 20"
+    ).all();
+
+    const recentRegs = await env.DB.prepare(
+      "SELECT email, name, cits_no, mobile, trade, institute, status, created_at FROM registrations ORDER BY created_at DESC LIMIT 20"
+    ).all();
+
+    const perInstitute = await env.DB.prepare(
+      "SELECT institute, COUNT(*) AS n FROM registrations GROUP BY institute ORDER BY n DESC LIMIT 15"
+    ).all();
+
+    return json({
+      ok: true,
+      counts: {
+        registrations: (total && total.n) || 0,
+        pending: (pending && pending.n) || 0,
+        approved: (approved && approved.n) || 0,
+        trainees: (trainees && trainees.n) || 0,
+        loggedInUsers: (users && users.n) || 0,
+        attendanceRows: (attendance && attendance.n) || 0
+      },
+      recentUsers: (recentUsers.results || []).map((u) => ({
+        email: u.email, name: u.name || "", lastSeen: u.last_seen || ""
+      })),
+      recentRegistrations: (recentRegs.results || []).map((r) => ({
+        email: r.email, name: r.name || "", citsNo: r.cits_no || "", mobile: r.mobile || "",
+        trade: r.trade || "", institute: r.institute || "", status: r.status || "", createdAt: r.created_at || ""
+      })),
+      perInstitute: (perInstitute.results || []).map((x) => ({ institute: x.institute || "—", count: x.n }))
     });
   }
 
