@@ -1297,8 +1297,8 @@ async function loadRegs(){
       const st = r.status || 'pending';
       const cls = st === 'approved' ? 'p' : (st === 'rejected' ? 'a' : 'l');
       const btns = st === 'pending'
-        ? '<button onclick="approve(\\''+r.email+'\\',\\'approve\\')">Approve</button> <button class="ghost" onclick="approve(\\''+r.email+'\\',\\'reject\\')">Reject</button>'
-        : (st === 'approved' ? '<button class="ghost" onclick="removeReg(\\''+r.email+'\\')">Remove</button>' : '<button class="ghost" onclick="removeReg(\\''+r.email+'\\')">Remove</button>');
+        ? '<button data-email="' + esc(r.email) + '" data-action="approve">Approve</button> <button class="ghost" data-email="' + esc(r.email) + '" data-action="reject">Reject</button>'
+        : '<button class="ghost" data-email="' + esc(r.email) + '" data-action="remove">Remove</button>';
       return '<tr><td>'+esc(r.name)+'</td><td>'+esc(r.citsRegNo||'')+'</td><td>'+esc(r.institute||'-')+'</td><td>'+esc(r.mobile||'')+'</td><td>'+esc(r.email)+'</td><td>'+esc(r.trade||'')+'</td><td class="'+cls+'">'+esc(st)+'</td><td>'+btns+'</td></tr>';
     }).join('') : '<tr><td colspan="8" class="muted">No registrations</td></tr>';
   }catch(e){ $('regs').innerHTML = '<tr><td colspan="8" class="muted">Load failed: '+esc(e.message)+'</td></tr>'; }
@@ -1316,7 +1316,7 @@ async function loadHols(){
   try{
     const r = await fetch('/api/holidays'); const d = await r.json();
     $('hols').innerHTML = (d.holidays||[]).map(h =>
-      '<tr><td>'+esc(h.date)+'</td><td>'+esc(h.name)+'</td><td><button class="ghost" onclick="delHoliday(\\''+h.date+'\\')">Delete</button></td></tr>').join('') || '<tr><td colspan="3" class="muted">No holidays</td></tr>';
+      '<tr><td>'+esc(h.date)+'</td><td>'+esc(h.name)+'</td><td><button class="ghost" data-date="'+esc(h.date)+'">Delete</button></td></tr>').join('') || '<tr><td colspan="3" class="muted">No holidays</td></tr>';
   }catch(e){ $('hols').innerHTML = '<tr><td colspan="3" class="muted">'+esc(e.message)+'</td></tr>'; }
 }
 async function addHoliday(){
@@ -1329,6 +1329,16 @@ async function delHoliday(date){
   try{ await api('/api/holidays?date='+encodeURIComponent(date), {method:'DELETE'}); loadHols(); }
   catch(e){ alert('Failed: '+e.message); }
 }
+$('regs').addEventListener('click', event => {
+  const button = event.target.closest('button[data-email][data-action]');
+  if (!button) return;
+  if (button.dataset.action === 'remove') removeReg(button.dataset.email);
+  else approve(button.dataset.email, button.dataset.action);
+});
+$('hols').addEventListener('click', event => {
+  const button = event.target.closest('button[data-date]');
+  if (button) delHoliday(button.dataset.date);
+});
 </script>
 </body></html>`;
 }
