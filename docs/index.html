@@ -1276,9 +1276,9 @@ async function signInWithGoogle(){
 
 function logout(){
   ID_TOKEN = '';
-  LS.del('cits_token');
-  $('dashView').classList.add('hide');
-  $('loginView').classList.remove('hide');
+  SS.del('cits_token');
+  const box = $('portalData'); if (box) { box.classList.add('hide'); box.innerHTML=''; }
+  const shell = document.querySelector('.border-shell'); if (shell) shell.classList.remove('hide');
   if (window.FBReady) window.FBReady.then(FB => { try { FB.signOut() } catch(e){} });
 }
 
@@ -1544,80 +1544,83 @@ async function checkVerifyLink(){
 
 /* ---------------- dashboard ---------------- */
 async function loadDashboard(){
-  if (!CONFIG.server){ $('loginMsg').textContent = 'Add the server URL first.'; toggleSettings(); return; }
-  if (!ID_TOKEN){ $('loginMsg').textContent = 'Please sign in.'; return; }
-
+  const box = $("portalData");
+  const msg = $("loginMsg");
+  if (!CONFIG.server || !ID_TOKEN){ if(msg) msg.textContent = "Please sign in and check server settings."; return; }
+  if(msg) msg.textContent = "Loading dashboard...";
   try{
-    // Worker API expects the Firebase ID token in the JSON body.
-    const r = await fetch(CONFIG.server + '/api/web-login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: ID_TOKEN, month: CONFIG.month })
+    const r = await fetch(CONFIG.server + "/api/web-login", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({idToken:ID_TOKEN, month:CONFIG.month})
     });
     const d = await r.json();
-    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    if (!d.user || !d.summary) throw new Error('Server returned an incomplete dashboard response.');
-
-    const isAdmin = !!d.user.isAdmin;
-    const summaryRows = d.summary.rows || [];
-    const rows = isAdmin ? summaryRows : (d.mine ? [d.mine] : []);
-    const toTime = (v) => {
-      if (v == null || v === '') return '—';
-      const n = Number(v);
-      return Number.isFinite(n) ? String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(Math.round(n % 60)).padStart(2, '0') : String(v);
-    };
-    const viewRows = rows.map(r => ({
-      ...r,
-      halfDays: r.half || 0,
-      lateCount: r.late || 0,
-      leaveRemaining: r.leaveLeft || 0,
-      avgIn: toTime(r.avgIn),
-      avgOut: toTime(r.avgOut),
-      totalHours: r.hours || 0
-    }));
-
-    $('loginView').classList.add('hide');
-    $('dashView').classList.remove('hide');
-    $('userName').textContent = d.user.name ? d.user.name.split(' ')[0] : 'Trainee';
-    $('userEmail').textContent = d.user.email || '';
-    $('roleBadge').classList.toggle('hide', !isAdmin);
-    TRAINEES = isAdmin ? summaryRows : [];
-    const ocr = $('ocrCard');
-    if (ocr) ocr.classList.toggle('hide', !isAdmin);
-    $('monthLabel').textContent = monthName(CONFIG.month);
-
-    const alert = $('dashAlert');
-    if (!isAdmin && !d.mine){
-      alert.textContent = 'Your trainee record is not linked yet. Please contact the admin.';
-      alert.classList.remove('hide');
-    } else alert.classList.add('hide');
-
-    const total = (k) => viewRows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
-    $('stPresent').textContent = total('present');
-    $('stAbsent').textContent = total('absent');
-    $('stLeave').textContent = num(total('leaveUsed'));
-    $('stLeft').textContent = num(total('leaveRemaining'));
-
-    $('dashRows').innerHTML = viewRows.length ? viewRows.map(r =>
-      '<tr>' +
-        '<td><strong>' + esc(r.name) + '</strong>' + (r.roll ? ' <span class="who">· ' + esc(r.roll) + '</span>' : '') + '</td>' +
-        '<td class="v-g">' + (r.present || 0) + '</td>' +
-        '<td class="v-r">' + (r.absent || 0) + '</td>' +
-        '<td>' + r.halfDays + '</td>' +
-        '<td>' + r.lateCount + '</td>' +
-        '<td>' + num(r.leaveUsed || 0) + '</td>' +
-        '<td>' + num(r.leaveRemaining) + '</td>' +
-        '<td>' + esc(r.avgIn) + '</td>' +
-        '<td>' + esc(r.avgOut) + '</td>' +
-        '<td>' + (r.totalHours || 0) + '</td>' +
-      '</tr>').join('')
-      : '<tr><td colspan="10" style="text-align:center;color:#5B6B7A;padding:26px">No data for this month</td></tr>';
-
-    $('todayRows').innerHTML = '<tr><td colspan="4" style="text-align:center;color:#5B6B7A;padding:22px">Today’s detailed attendance is not included in this response.</td></tr>';
-  }catch(e){
-    $('loginMsg').textContent = 'Could not load data: ' + e.message;
-    if (String(e.message).toLowerCase().includes('token')) logout();
-  }
+    if(!r.ok) throw new Error(d.error || ("HTTP "+r.status));
+    if(!d.user) throw new Error("User information missing from server.");
+    if(d.user.isAdmin){
+      const rows = (d.summary && d.summary.rows) || [];
+      TRAINEES = rows;
+      box.innerHTML = '<div class="td-head"><div><div class="td-name">Admin Dashboard</div><div class="td-sub">'+esc(d.user.email||"")+'</div></div><button onclick="logout()" class="btn btn-ghost btn-sm">Sign out</button></div>'+
+        '<div class="td-stats"><div class="td-stat"><span>Trainees</span><b>'+rows.length+'</b></div><div class="td-stat"><span>Month</span><b>'+esc(CONFIG.month)+'</b></div><div class="td-stat"><span>Present</span><b>'+rows.reduce((n,x)=>n+(Number(x.present)||0),0)+'</b></div><div class="td-stat"><span>Absent</span><b>'+rows.reduce((n,x)=>n+(Number(x.absent)||0),0)+'</b></div></div>'+
+        '<section class="card" style="margin:16px 0;text-align:left"><h3>Import attendance (Admin only)</h3><p>Screenshot, CSV ya Excel file select karein. File ka preview dekhkar hi save karein.</p><input id="adminImportFile" type="file" accept="image/*,.csv,.xls,.xlsx" style="margin:12px 0;max-width:100%"><div id="adminImportMsg" class="hint"></div><div id="adminImportPreview" style="overflow:auto"></div><div class="row"><button class="btn btn-primary" id="adminSaveImport" disabled onclick="saveAdminImport()">Save attendance</button><button class="btn btn-ghost" onclick="clearAdminImport()">Clear</button></div></section>'+
+        '<h3 style="margin:20px 0 10px">Monthly trainee report</h3><div class="tbl-wrap"><table><thead><tr><th>Trainee</th><th>Present</th><th>Absent</th><th>Half</th><th>Late</th><th>Leave used</th><th>Leave left</th><th>Avg In</th><th>Avg Out</th><th>Hours</th></tr></thead><tbody>'+ (rows.length?rows.map(x=>'<tr><td>'+esc(x.name||"")+'</td><td>'+Number(x.present||0)+'</td><td>'+Number(x.absent||0)+'</td><td>'+Number(x.half||0)+'</td><td>'+Number(x.late||0)+'</td><td>'+Number(x.leaveUsed||0)+'</td><td>'+Number(x.leaveLeft||0)+'</td><td>'+esc(x.avgIn||"—")+'</td><td>'+esc(x.avgOut||"—")+'</td><td>'+Number(x.hours||0)+'</td></tr>').join(""):'<tr><td colspan="10">No trainee data found.</td></tr>')+'</tbody></table></div>';
+      box.classList.remove("hide");
+      const shell=document.querySelector(".border-shell"); if(shell) shell.classList.add("hide");
+      const file=$("adminImportFile"); if(file) file.addEventListener("change", e=>readAdminImport(e.target.files[0]));
+    } else {
+      const me=await fetch(CONFIG.server+"/api/me",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:ID_TOKEN,month:CONFIG.month})});
+      const mine=await me.json(); if(!me.ok) throw new Error(mine.error||"Trainee dashboard could not load.");
+      showPortalSummary(mine);
+    }
+    if(msg) msg.textContent="";
+  }catch(e){ if(msg) msg.textContent="Could not load dashboard: "+e.message; }
+}
+let ADMIN_IMPORT_ROWS=[];
+let ADMIN_IMPORT_DATE=new Date().toLocaleDateString("en-CA");
+function clearAdminImport(){ADMIN_IMPORT_ROWS=[];const p=$("adminImportPreview"),m=$("adminImportMsg"),b=$("adminSaveImport"),f=$("adminImportFile");if(p)p.innerHTML="";if(m)m.textContent="";if(b)b.disabled=true;if(f)f.value="";}
+function parseCsvRows(text){
+  const out=[];let row=[],cell="",q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'&&q&&text[i+1]==='"'){cell+='"';i++;}else if(c==='"')q=!q;else if(c===','&&!q){row.push(cell.trim());cell="";}else if((c==="\\n"||c==="\\r")&&!q){if(c==="\\r"&&text[i+1]==="\\n")i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell="";}else cell+=c;}
+  row.push(cell.trim());if(row.some(Boolean))out.push(row);return out;
+}
+function mapImportRows(matrix){
+  if(!matrix.length)return [];
+  const norm=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const head=matrix[0].map(norm);
+  const pick=(names,def)=>{for(const n of names){const i=head.indexOf(n);if(i>=0)return i;}return def;};
+  const ni=pick(["name","traineename","studentname"],0), ii=pick(["in","intime","checkin","punchin"],1), oi=pick(["out","outtime","checkout","punchout"],2), di=pick(["date","attendancedate"],-1), si=pick(["status","attendance"],-1);
+  const hasHeader=head.some(x=>["name","traineename","studentname"].includes(x));
+  const rows=(hasHeader?matrix.slice(1):matrix).map(r=>({name:String(r[ni]||"").trim(),inTime:String(r[ii]||"").trim(),outTime:String(r[oi]||"").trim(),date:di>=0?String(r[di]||"").trim():"",status:si>=0?String(r[si]||"PRESENT").trim().toUpperCase():"PRESENT"})).filter(x=>x.name);
+  return rows;
+}
+async function readAdminImport(file){
+  if(!file)return;
+  const msg=$("adminImportMsg");msg.textContent="Reading file...";
+  try{
+    let rows=[];
+    if(/\\.(xlsx|xls)$/i.test(file.name)){
+      if(!window.XLSX){await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";s.onload=resolve;s.onerror=()=>reject(new Error("Excel reader load nahi hua. Internet check karein."));document.head.appendChild(s);});}
+      const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});const ws=wb.Sheets[wb.SheetNames[0]];rows=mapImportRows(XLSX.utils.sheet_to_json(ws,{header:1,defval:""}));
+    }else if(file.type.startsWith("image/")){
+      if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";s.onload=resolve;s.onerror=()=>reject(new Error("OCR library load nahi hua."));document.head.appendChild(s);});}
+      const worker=await Tesseract.createWorker("eng");const result=await worker.recognize(file);await worker.terminate();
+      rows=parseAttendanceText(result.data.text||"",ADMIN_IMPORT_DATE).rows.map(x=>({name:x.name,inTime:x.inTime,outTime:x.outTime,status:"PRESENT"}));
+    }else{rows=mapImportRows(parseCsvRows(await file.text()));}
+    ADMIN_IMPORT_ROWS=rows.map(x=>{const t=TRAINEES.find(t=>String(t.name||"").trim().toLowerCase()===x.name.trim().toLowerCase()||String(t.roll||"").trim().toLowerCase()===x.name.trim().toLowerCase());return {...x,trainee:t||null};});
+    const matched=ADMIN_IMPORT_ROWS.filter(x=>x.trainee).length;
+    $("adminImportPreview").innerHTML='<div style="margin:10px 0"><b>'+rows.length+'</b> rows · <b>'+matched+'</b> matched · <b>'+(rows.length-matched)+'</b> unmatched</div><table style="min-width:520px"><thead><tr><th>Name</th><th>In</th><th>Out</th><th>Match</th></tr></thead><tbody>'+ADMIN_IMPORT_ROWS.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.inTime||"—")+'</td><td>'+esc(x.outTime||"—")+'</td><td>'+esc(x.trainee?x.trainee.name:"Not matched")+'</td></tr>').join("")+'</tbody></table>';
+    msg.textContent=matched?"Preview ready. Unmatched names will not be saved.":"No trainee names matched. Check the file headings/names.";
+    $("adminSaveImport").disabled=!matched;
+  }catch(e){msg.textContent="Import error: "+e.message;}
+}
+async function saveAdminImport(){
+  const records=ADMIN_IMPORT_ROWS.filter(x=>x.trainee).map(x=>({name:x.trainee.name,in:x.inTime,out:x.outTime,status:x.status||"PRESENT",date:x.date||ADMIN_IMPORT_DATE}));
+  if(!records.length)return;
+  const msg=$("adminImportMsg");msg.textContent="Saving...";
+  try{
+    const r=await fetch(CONFIG.server+"/api/admin/import-attendance",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:ID_TOKEN,records})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||("HTTP "+r.status));
+    msg.textContent=d.saved+" attendance records saved.";await loadDashboard();
+  }catch(e){msg.textContent="Save failed: "+e.message;}
 }
 
 function shiftMonth(delta){
