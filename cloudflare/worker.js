@@ -40,10 +40,21 @@ function corsHeaders() {
   };
 }
 
+function secHeaders() {
+  return {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Cache-Control": "no-store"
+  };
+}
+
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: Object.assign({ "Content-Type": "application/json" }, corsHeaders())
+    headers: Object.assign({ "Content-Type": "application/json" }, corsHeaders(), secHeaders())
   });
 }
 
@@ -610,7 +621,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-13-delbtn",
+      version: "2026-12-14-secure",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1034,6 +1045,10 @@ async function handle(request, env) {
 
   /* ---------------- admin ---------------- */
 
+  /* admin token brute-force lockout */
+  if (tooMany("admin:" + ip, 10, 15 * 60 * 1000)) {
+    return json({ error: "Too many admin attempts. Try again in 15 minutes." }, 429);
+  }
   if (!tokenOk(request.headers.get("x-auth-token"), env.APP_TOKEN)) {
     return json({ error: "unauthorized" }, 401);
   }
@@ -1049,6 +1064,20 @@ async function handle(request, env) {
         status: x.status, via: x.via, createdAt: x.created_at
       }))
     });
+  }
+
+  if (method === "GET" && p === "/api/admin/backup") {
+    const tables = ["registrations", "trainees", "attendance", "holidays", "users"];
+    const out = { exportedAt: new Date().toISOString(), tables: {} };
+    for (const tb of tables) {
+      try {
+        const r = await env.DB.prepare("SELECT * FROM " + tb + " LIMIT 5000").all();
+        out.tables[tb] = r.results || [];
+      } catch (e) {
+        out.tables[tb] = [];
+      }
+    }
+    return json(out);
   }
 
   if (method === "GET" && p === "/api/admin/stats") {
