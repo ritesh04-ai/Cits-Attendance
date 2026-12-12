@@ -506,6 +506,15 @@
   .td-msg{font-size:12px;color:#5B6B7A;margin-top:8px;min-height:16px;line-height:1.45}
   .td-msg.ok{color:#1E7F4F}.td-msg.err{color:#C0392B}
   .td-table{max-height:340px;overflow:auto;margin-top:12px;border:1px solid #E4ECF3;border-radius:12px;background:#fff}
+  .td-monthbar{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+  .td-monthbar label{font-size:12px;font-weight:700;color:#5B6B7A}
+  .td-monthbar select{height:34px;border:1px solid #D7E3EE;border-radius:9px;background:#fff;color:#0F4C81;font-family:inherit;font-size:13px;font-weight:700;padding:0 8px}
+  .td-count{font-size:11.5px;color:#8794A0;margin-left:auto}
+  .td-sheet{width:100%;border-collapse:collapse;font-size:11.5px}
+  .td-sheet th{background:#F2F7FC;color:#0F4C81;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;padding:7px 5px;text-align:left;position:sticky;top:0;white-space:nowrap}
+  .td-sheet td{padding:7px 5px;border-bottom:1px solid #EEF3F8;color:#12212E;vertical-align:middle}
+  .td-sheet td .wd{font-size:9.5px;color:#8794A0;margin-top:1px}
+  .td-sheet tbody tr:nth-child(even){background:#FAFCFE}
   .td-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 11px;border-bottom:1px solid #EEF3F8;font-size:12.5px}
   .td-row:last-child{border-bottom:0}
   .td-row .d{font-weight:600;color:#12212E}
@@ -1901,7 +1910,7 @@ async function passwordLogin(){
   }
 }
 
-let TD = { dash: null, rows: [], session: "" };
+let TD = { dash: null, rows: [], session: "", err: "" };
 
 
 /* ---------------- captcha (letters + numbers + symbols) ---------------- */
@@ -1933,6 +1942,7 @@ function showPortalSummary(d){
   if (d && d.session) TD.session = d.session;
   if (d && d.dash){
     TD.dash = d.dash;
+    TD.err = d.dashErr || "";
     renderDash(d.dash);
     box.classList.remove("hide");
     const shell = document.querySelector(".border-shell");
@@ -1960,19 +1970,33 @@ function renderDash(dash){
   const pct = Number(st.percent || 0);
   const low = pct < Number(st.required || 80);
 
-  const rows = (dash.days || []).slice().reverse().map(function(x){
-    const d = new Date(x.date + "T00:00:00Z");
-    const label = d.getUTCDate() + " " + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getUTCMonth()];
-    const day = DAY_NAMES[x.weekday] || "";
+  const rows = (dash.days || []).map(function(x, i){
     const s = String(x.status || "");
     let chip = '<span class="chip w">WEEKEND</span>';
     if (s === "PRESENT") chip = '<span class="chip p">PRESENT</span>';
     else if (s === "ABSENT") chip = '<span class="chip a">ABSENT</span>';
     else if (s === "LEAVE") chip = '<span class="chip l">LEAVE</span>';
     else if (s === "HALF") chip = '<span class="chip p">HALF DAY</span>';
-    else if (s === "HOLIDAY") chip = '<span class="chip h">HOLIDAY</span>';
-    const times = (x.in || x.out) ? ('<span class="t">' + (x.in||"—") + " – " + (x.out||"—") + "</span>") : "";
-    return '<div class="td-row"><div><span class="d">' + label + "</span>" + '<span class="t">' + day + "</span>" + times + "</div>" + chip + "</div>";
+    else if (s === "HOLIDAY") chip = '<span class="chip h">HOLIDAY' + (x.holiday ? ": " + esc(x.holiday) : "") + '</span>';
+    else if (s === "UPCOMING") chip = '<span class="chip w">—</span>';
+
+    const dt = new Date(x.date + "T00:00:00Z");
+    const dateTxt = String(dt.getUTCDate()).padStart(2, "0") + "-" +
+      String(dt.getUTCMonth() + 1).padStart(2, "0") + "-" + dt.getUTCFullYear();
+
+    const hrs = Number(x.hours || 0);
+    const hrsTxt = hrs > 0 ? (Math.floor(hrs) + "h " + Math.round((hrs % 1) * 60) + "m") : "—";
+
+    return "<tr>" +
+      "<td>" + (i + 1) + "</td>" +
+      "<td>" + dateTxt + '<div class="wd">' + (DAY_NAMES[x.weekday] || "") + "</div></td>" +
+      "<td>" + esc(x.locationIn || "—") + "</td>" +
+      "<td>" + esc(x.locationOut || "—") + "</td>" +
+      "<td>" + esc(x.in || "—") + "</td>" +
+      "<td>" + esc(x.out || "—") + "</td>" +
+      "<td>" + hrsTxt + "</td>" +
+      "<td>" + chip + "</td>" +
+      "</tr>";
   }).join("");
 
   box.innerHTML =
@@ -2002,8 +2026,24 @@ function renderDash(dash){
       '<label class="td-file">Screenshot / XML chuno<input type="file" accept="image/*,.xml,.csv,.txt" onchange="tdFile(event)"></label>' +
       '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save attendance</button>' +
     "</div>" +
+    (TD.err ? '<div class="td-msg err">Note: kuch data load nahi hua — ' + esc(TD.err) + '</div>' : '') +
     '<div class="td-msg" id="tdMsg"></div>' +
-    '<div class="td-table">' + (rows || '<div class="td-row">Koi record nahi</div>') + "</div>";
+    '<div class="td-monthbar">' +
+      '<label>Month</label>' +
+      '<select onchange="tdMonth(this.value)">' +
+        (dash.months || []).slice().reverse().map(function(m){
+          return '<option value="' + m + '"' + (m === dash.month ? " selected" : "") + ">" + m + "</option>";
+        }).join("") +
+      "</select>" +
+      '<span class="td-count">' + (dash.days || []).length + " din</span>" +
+    "</div>" +
+    '<div class="td-table"><table class="td-sheet">' +
+      "<thead><tr>" +
+        "<th>#</th><th>Date</th><th>Location (In)</th><th>Location (Out)</th>" +
+        "<th>In Time</th><th>Out Time</th><th>Stay (Hrs)</th><th>Status</th>" +
+      "</tr></thead>" +
+      "<tbody>" + (rows || '<tr><td colspan="8">Koi record nahi</td></tr>') + "</tbody>" +
+    "</table></div>";
 }
 
 function tdSignOut(){
@@ -2015,6 +2055,21 @@ function tdSignOut(){
   if (shell) shell.classList.remove("hide");
   const anchor = document.getElementById("portal");
   if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function tdMonth(m){
+  tdSetMsg("Month load ho raha hai...");
+  try{
+    const r = await fetch(CONFIG.server + "/api/me", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: ID_TOKEN || "", session: TD.session || "", month: m })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    TD.dash = d; TD.err = d.dashErr || "";
+    renderDash(d);
+    tdSetMsg("");
+  }catch(e){ tdSetMsg("Month load fail: " + e.message, "err"); }
 }
 
 function tdSetMsg(txt, kind){
