@@ -1943,12 +1943,17 @@ function showPortalSummary(d){
   if (d && d.dash){
     TD.dash = d.dash;
     TD.err = d.dashErr || "";
-    renderDash(d.dash);
-    box.classList.remove("hide");
-    const shell = document.querySelector(".border-shell");
-    if (shell) shell.classList.add("hide");
-    const anchor = document.getElementById("portal");
-    if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+    try {
+      renderDash(d.dash);
+      box.classList.remove("hide");
+      const shell = document.querySelector(".border-shell");
+      if (shell) shell.classList.add("hide");
+      window.scrollTo({ top: 0, behavior: "auto" });
+    } catch (e) {
+      TD.err = String(e && e.message || e);
+      box.innerHTML = '<div class="hint err">Dashboard render fail: ' + esc(TD.err) + "</div>";
+      box.classList.remove("hide");
+    }
     return;
   }
   if (d && d.mine){
@@ -2007,9 +2012,9 @@ function renderDash(dash){
     '<button onclick="tdSignOut()" style="border:1px solid #D7E3EE;background:#fff;color:#0F4C81;font-size:12px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">Sign out</button>' +
     "</div>" +
     '<div class="td-stats">' +
-      '<div class="td-stat"><span>Present</span><b class="g">' + (st.present ?? 0) + "</b></div>" +
-      '<div class="td-stat"><span>Absent</span><b class="r">' + (st.absent ?? 0) + "</b></div>" +
-      '<div class="td-stat"><span>Leave left</span><b class="b">' + (st.leaveLeft ?? 0) + "</b></div>" +
+      '<div class="td-stat"><span>Present</span><b class="g">' + (st.present || 0) + "</b></div>" +
+      '<div class="td-stat"><span>Absent</span><b class="r">' + (st.absent || 0) + "</b></div>" +
+      '<div class="td-stat"><span>Leave left</span><b class="b">' + (st.leaveLeft || 0) + "</b></div>" +
       '<div class="td-stat"><span>Attendance</span><b class="' + (low ? "r" : "g") + '">' + pct + "%</b></div>" +
     "</div>" +
     '<div class="td-bar"><div class="td-fill' + (low ? " low" : "") + '" style="width:' + Math.min(100, pct) + '%"></div></div>' +
@@ -2017,10 +2022,10 @@ function renderDash(dash){
       (low ? " — " + (80 - pct).toFixed(1) + "% aur chahiye." : " — aap 80% se upar hain.") + "</div>" +
     (dash.session ? '<div class="td-session">Session: <b>' + esc(dash.session.start) + '</b> se <b>' + esc(dash.session.end) + '</b> · Working days: <b>' + dash.session.workingDays + '</b> · 80% ke liye present: <b>' + dash.session.requiredPresent + '</b></div>' : "") +
     '<div class="td-leave">' +
-      '<div class="td-leave-row"><span>Total chutti (session)</span><b>' + (st.totalLeave ?? 38) + " din</b></div>" +
-      '<div class="td-leave-row"><span>Li hui</span><b>' + (st.leaveUsed ?? 0) + " din</b></div>" +
-      '<div class="td-leave-row"><span>Bachi hui</span><b class="g">' + (st.leaveLeft ?? 0) + " din</b></div>" +
-      '<div class="td-leave-note">Aap aur <b>' + (st.safeLeaves ?? 0) + ' din</b> chutti le sakte hain — 80% attendance banaye rakhte hue.</div>' +
+      '<div class="td-leave-row"><span>Total chutti (session)</span><b>' + (st.totalLeave || 38) + " din</b></div>" +
+      '<div class="td-leave-row"><span>Li hui</span><b>' + (st.leaveUsed || 0) + " din</b></div>" +
+      '<div class="td-leave-row"><span>Bachi hui</span><b class="g">' + (st.leaveLeft || 0) + " din</b></div>" +
+      '<div class="td-leave-note">Aap aur <b>' + (st.safeLeaves || 0) + ' din</b> chutti le sakte hain — 80% attendance banaye rakhte hue.</div>' +
     "</div>" +
     '<div class="td-upload">' +
       '<label class="td-file">Screenshot / XML chuno<input type="file" accept="image/*,.xml,.csv,.txt" onchange="tdFile(event)"></label>' +
