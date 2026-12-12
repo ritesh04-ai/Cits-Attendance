@@ -370,7 +370,58 @@ function addDayIso(iso) {
   return d.toISOString().slice(0, 10);
 }
 
-async function traineeDashboard(env, t) {
+/* agar dashboard compute fail ho jaye to bhi khali dashboard dikhe */
+function minimalDash(row) {
+  return {
+    trainee: {
+      name: row.name || "", roll: row.cits_no || "", batch: row.trade || "",
+      email: row.email || "", mobile: row.mobile || ""
+    },
+    stats: {
+      present: 0, absent: 0, leaveUsed: 0, leaveLeft: SESSION_ALLOWED_LEAVE,
+      totalLeave: SESSION_ALLOWED_LEAVE, hours: 0, workingDays: 0, percent: 0,
+      required: 80, ok: false, safeLeaves: 0, safeByPct: 0
+    },
+    month: selMonth,
+    months: monthList(SESSION_START, todayIso()),
+    session: {
+      start: SESSION_START, end: SESSION_END,
+      workingDays: SESSION_WORKING_DAYS,
+      requiredPresent: SESSION_REQUIRED_PRESENT,
+      allowedLeave: SESSION_ALLOWED_LEAVE
+    },
+    days: [], holidays: []
+  };
+}
+
+
+function timeToMin(v) {
+  const m = String(v || "").match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+function hoursBetween(a, b) {
+  const x = timeToMin(a), y = timeToMin(b);
+  if (x === null || y === null) return 0;
+  let d = y - x;
+  if (d < 0) d += 24 * 60;
+  return Math.round((d / 60) * 100) / 100;
+}
+function monthList(fromIso, toIso) {
+  const out = [];
+  let y = Number(fromIso.slice(0, 4)), m = Number(fromIso.slice(5, 7));
+  const ty = Number(toIso.slice(0, 4)), tm = Number(toIso.slice(5, 7));
+  let guard = 0;
+  while ((y < ty || (y === ty && m <= tm)) && guard < 24) {
+    guard++;
+    out.push(y + "-" + String(m).padStart(2, "0"));
+    m++;
+    if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+async function traineeDashboard(env, t, month) {
   const holidays = await allHolidays(env);
   const holSet = new Set(holidays.map((h) => h.date));
   const res = await env.DB.prepare(
@@ -383,7 +434,6 @@ async function traineeDashboard(env, t) {
   const start = SESSION_START > today ? today : SESSION_START;
 
   let present = 0, absent = 0, leave = 0, hours = 0;
-  const days = [];
   let cur = start, guard = 0;
   while (cur <= today && guard < 500) {
     guard++;
@@ -405,12 +455,42 @@ async function traineeDashboard(env, t) {
     }
     if (rec && rec.hours) hours += Number(rec.hours) || 0;
 
-    days.push({
-      date: cur, weekday: wd, status: status,
-      in: rec ? (rec.in_time || "") : "",
-      out: rec ? (rec.out_time || "") : ""
-    });
     cur = addDayIso(cur);
+  }
+
+  /* ---- selected month ka poora din-wise sheet (weekend/holiday bhi) ---- */
+  const today2 = todayIso();
+  const selMonth = /^\d{4}-\d{2}$/.test(String(month || "")) ? String(month) : today2.slice(0, 7);
+  const y = Number(selMonth.slice(0, 4)), mo = Number(selMonth.slice(5, 7));
+  const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const days = [];
+  for (let d = 1; d <= lastDay; d++) {
+    const iso = selMonth + "-" + String(d).padStart(2, "0");
+    const wd = isoWeekday(iso);
+    const isWeekend = (wd === 0 || wd === 6);
+    const isHoliday = holSet.has(iso);
+    const rec = byDate[iso];
+    let status;
+    if (iso > today2) status = "UPCOMING";
+    else if (isHoliday) status = "HOLIDAY";
+    else if (isWeekend) status = "WEEKEND";
+    else if (rec) status = String(rec.status || "PRESENT").toUpperCase();
+    else status = "ABSENT";
+
+    const inT = rec ? (rec.in_time || "") : "";
+    const outT = rec ? (rec.out_time || "") : "";
+    const hFromRec = rec && rec.hours ? Number(rec.hours) : 0;
+    const hrs = hFromRec || hoursBetween(inT, outT);
+
+    const holName = isHoliday ? ((holidays.find(function (h) { return h.date === iso; }) || {}).name || "") : "";
+
+    days.push({
+      date: iso, weekday: wd, status: status,
+      in: inT, out: outT, hours: hrs,
+      holiday: holName,
+      locationIn: rec ? "NSTI" : "",
+      locationOut: rec ? "NSTI" : ""
+    });
   }
 
   const counted = present + absent + leave;
@@ -525,7 +605,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-12-fix2",
+      version: "2026-12-12-monthsheet",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -742,7 +822,7 @@ async function handle(request, env) {
     const month = todayIso().slice(0, 7);
     const summary = await buildSummary(env, month);
     const mine = summary.rows.find((r) => (r.email || "").toLowerCase() === String(row.email).toLowerCase()) || null;
-    let dash = null;
+    let dash = null, dashErr = null;
     try {
       const mail = String(row.email).toLowerCase();
       let t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(mail).first();
@@ -756,13 +836,16 @@ async function handle(request, env) {
                row.mobile || "", SESSION_ALLOWED_LEAVE, 1, new Date().toISOString()).run();
         t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(mail).first();
       }
-      if (t) dash = await traineeDashboard(env, t);
-    } catch (e) {}
+      if (t) dash = await traineeDashboard(env, t, String(b.month || ""));
+    } catch (e) {
+      dashErr = String(e && e.message || e);
+    }
+    if (!dash) dash = minimalDash(row);
     return json({
       ok: true,
       user: { email: row.email, name: row.name, isAdmin: false },
       session: await makeSession(env, row.email),
-      summary, mine, dash,
+      summary, mine, dash, dashErr,
       holidays: await allHolidays(env)
     });
   }
@@ -840,8 +923,10 @@ async function handle(request, env) {
     catch (e) { return json({ error: e.message }, 401); }
     const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
     if (!t) return json({ error: "No trainee record is linked to your account yet. Ask the admin." }, 404);
-    const d = await traineeDashboard(env, t);
-    return json(Object.assign({ ok: true }, d));
+    let d, err = null;
+    try { d = await traineeDashboard(env, t, String(b.month || "")); }
+    catch (e) { err = String(e && e.message || e); d = minimalDash(t); }
+    return json(Object.assign({ ok: true, dashErr: err }, d));
   }
 
   if (method === "POST" && p === "/api/my-attendance/save") {
@@ -869,7 +954,7 @@ async function handle(request, env) {
       ).bind(t.id + "|" + date, t.id, date, String(r.in || ""), String(r.out || ""), status, now));
     }
     if (stmts.length) await env.DB.batch(stmts);
-    const d = await traineeDashboard(env, t);
+    const d = await traineeDashboard(env, t, String(b.month || ""));
     return json(Object.assign({ ok: true, saved: stmts.length }, d));
   }
 
