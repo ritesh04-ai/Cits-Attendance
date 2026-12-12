@@ -598,6 +598,16 @@
   .td-upload{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
   .td-file{flex:1;min-width:150px;display:flex;align-items:center;justify-content:center;height:42px;border:1px dashed #B9C9D8;border-radius:11px;background:#fff;color:#0F4C81;font-size:13px;font-weight:700;cursor:pointer}
   .td-file input{display:none}
+  .td-preview{margin-top:10px;border:1px solid #E4ECF3;border-radius:12px;padding:10px;background:#F8FBFE}
+  .td-preview .pv-h{font-size:12px;font-weight:800;color:#0F4C81;margin-bottom:6px}
+  .td-preview .pv-t{width:100%;border-collapse:collapse;font-size:11px}
+  .td-preview .pv-t th{text-align:left;color:#5B6B7A;font-size:10px;text-transform:uppercase;padding:4px 3px;border-bottom:1px solid #E4ECF3}
+  .td-preview .pv-t td{padding:4px 3px;border-bottom:1px solid #EEF3F8}
+  .td-preview .pv-m{font-size:11px;color:#8794A0;margin-top:5px}
+  [data-theme="dark"] .td-preview{background:#16222F;border-color:#2E4358}
+  [data-theme="dark"] .td-preview .pv-h{color:#8FC4F0}
+  [data-theme="dark"] .td-preview .pv-t th{color:#A9BCCE;border-bottom-color:#2E4358}
+  [data-theme="dark"] .td-preview .pv-t td{border-bottom-color:#22313F;color:#EAF4FF}
   .td-del{
     height:42px;padding:0 16px;border-radius:11px;border:1px solid #F0C9C4;background:#FDECEA;
     color:#B42318;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;
@@ -1295,11 +1305,15 @@ const FALLBACK_HOLIDAYS = [
 
 /* ---------------- holidays ---------------- */
 function renderHolidays(list, box){
+  const todayIso = new Date().toISOString().slice(0, 10);
+  /* sirf aane wali holidays */
+  list = (list || []).filter(h => h && h.date && h.date >= todayIso)
+                     .sort((a, b) => a.date < b.date ? -1 : 1);
   if (!list.length){
     box.innerHTML = '<div class="empty">No upcoming holidays.</div>';
     return;
   }
-  box.innerHTML = list.slice(0, 8).map(h => {
+  box.innerHTML = list.slice(0, 6).map(h => {
     const dt = new Date(h.date + 'T00:00:00');
     const day = dt.toLocaleDateString('en-GB', { day: '2-digit' });
     const mon = dt.toLocaleDateString('en-GB', { month: 'short' });
@@ -1311,9 +1325,7 @@ function renderHolidays(list, box){
 
 function upcomingFallback(){
   const today = new Date().toISOString().slice(0, 10);
-  const upcoming = FALLBACK_HOLIDAYS.filter(h => h.date >= today);
-  // Bahut kam bache hon to poora saal dikhao
-  return upcoming.length >= 3 ? upcoming : FALLBACK_HOLIDAYS;
+  return FALLBACK_HOLIDAYS.filter(h => h.date >= today);
 }
 
 async function loadHolidays(){
@@ -2208,8 +2220,10 @@ function renderDash(dash){
     "</div>" +
     '<div class="td-upload">' +
       '<label class="td-file">Choose screenshot / XML<input type="file" accept="image/*,.xml,.csv,.txt" onchange="tdFile(event)"></label>' +
-      '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save attendance</button>' +
+      '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save</button>' +
+      '<button class="td-del" onclick="tdDeleteMonth()">Delete</button>' +
     "</div>" +
+    '<div id="tdPreview" class="td-preview hide"></div>' +
     (TD.err ? '<div class="td-msg err">Note: kuch data load nahi hua — ' + esc(TD.err) + '</div>' : '') +
     '<div class="td-msg" id="tdMsg"></div>' +
     '<div class="td-monthbar">' +
@@ -2399,22 +2413,39 @@ async function tdDeleteMonth(){
   }catch(e){ tdSetMsg("Delete failed: " + e.message, "err"); }
 }
 
+function showPreview(rows){
+  const box = $("tdPreview");
+  if (!box) return;
+  const head = '<div class="pv-h">Preview — ' + rows.length + ' rows</div>';
+  const tbl = '<table class="pv-t"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Status</th></tr></thead><tbody>' +
+    rows.slice(0, 12).map(function(r){
+      return "<tr><td>" + esc(r.date) + "</td><td>" + esc(r.in || "—") + "</td><td>" + esc(r.out || "—") + "</td><td>" + esc(r.status || "") + "</td></tr>";
+    }).join("") + "</tbody></table>";
+  box.innerHTML = head + tbl + (rows.length > 12 ? '<div class="pv-m">+' + (rows.length - 12) + ' more rows</div>' : "");
+  box.classList.remove("hide");
+}
+
 async function tdSave(){
   if (!TD.rows.length) return;
   const btn = $("tdSaveBtn");
   if (btn) btn.disabled = true;
   tdSetMsg("Save ho raha hai...");
   try{
+    /* jis mahine ki rows hain, wahi month bhejo aur wahi dikhao */
+    const firstMonth = TD.rows[0] && TD.rows[0].date ? String(TD.rows[0].date).slice(0, 7) : "";
+    const payload = { idToken: ID_TOKEN || "", session: TD.session || "", rows: TD.rows };
+    if (/^\d{4}-\d{2}$/.test(firstMonth)) payload.month = firstMonth;
+
     const r = await fetch(CONFIG.server + "/api/my-attendance/save", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken: ID_TOKEN || "", session: TD.session || "", rows: TD.rows })
+      body: JSON.stringify(payload)
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
     TD.rows = [];
     TD.dash = d;
     renderDash(d);
-    tdSetMsg(d.saved + " rows save ho gayi.", "ok");
+    tdSetMsg(d.saved + " rows saved" + (firstMonth ? " for " + firstMonth : "") + ".", "ok");
   }catch(e){
     tdSetMsg("Save fail: " + e.message, "err");
     if (btn) btn.disabled = false;
