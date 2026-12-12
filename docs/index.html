@@ -1578,8 +1578,15 @@ let ADMIN_IMPORT_ROWS=[];
 let ADMIN_IMPORT_DATE=new Date().toLocaleDateString("en-CA");
 function clearAdminImport(){ADMIN_IMPORT_ROWS=[];const p=$("adminImportPreview"),m=$("adminImportMsg"),b=$("adminSaveImport"),f=$("adminImportFile");if(p)p.innerHTML="";if(m)m.textContent="";if(b)b.disabled=true;if(f)f.value="";}
 function parseCsvRows(text){
-  const out=[];let row=[],cell="",q=false;
-  for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'&&q&&text[i+1]==='"'){cell+='"';i++;}else if(c==='"')q=!q;else if(c===','&&!q){row.push(cell.trim());cell="";}else if((c==="\\n"||c==="\\r")&&!q){if(c==="\\r"&&text[i+1]==="\\n")i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell="";}else cell+=c;}
+  const out=[];let row=[],cell="",quoted=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i],code=text.charCodeAt(i);
+    if(c==='"'&&quoted&&text[i+1]==='"'){cell+='"';i++;}
+    else if(c==='"')quoted=!quoted;
+    else if(c===","&&!quoted){row.push(cell.trim());cell="";}
+    else if((code===10||code===13)&&!quoted){if(code===13&&text.charCodeAt(i+1)===10)i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell="";}
+    else cell+=c;
+  }
   row.push(cell.trim());if(row.some(Boolean))out.push(row);return out;
 }
 function mapImportRows(matrix){
@@ -1603,7 +1610,7 @@ async function readAdminImport(file){
     }else if(file.type.startsWith("image/")){
       if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";s.onload=resolve;s.onerror=()=>reject(new Error("OCR library load nahi hua."));document.head.appendChild(s);});}
       const worker=await Tesseract.createWorker("eng");const result=await worker.recognize(file);await worker.terminate();
-      rows=parseAttendanceText(result.data.text||"",ADMIN_IMPORT_DATE).rows.map(x=>({name:x.name,inTime:x.inTime,outTime:x.outTime,status:"PRESENT"}));
+      const parsed=parseAttendanceText(result.data.text||"",ADMIN_IMPORT_DATE);ADMIN_IMPORT_DATE=parsed.date||ADMIN_IMPORT_DATE;rows=parsed.rows.map(x=>({name:x.name,inTime:x.inTime,outTime:x.outTime,status:"PRESENT",date:ADMIN_IMPORT_DATE}));
     }else{rows=mapImportRows(parseCsvRows(await file.text()));}
     ADMIN_IMPORT_ROWS=rows.map(x=>{const t=TRAINEES.find(t=>String(t.name||"").trim().toLowerCase()===x.name.trim().toLowerCase()||String(t.roll||"").trim().toLowerCase()===x.name.trim().toLowerCase());return {...x,trainee:t||null};});
     const matched=ADMIN_IMPORT_ROWS.filter(x=>x.trainee).length;
