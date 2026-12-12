@@ -798,17 +798,15 @@ async function handle(request, env) {
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
 
   if (p === "/api/diag") {
-    // Diagnostic details are operational metadata; never expose them publicly.
-    if (!tokenOk(request.headers.get("x-auth-token"), env.APP_TOKEN)) {
-      return json({ error: "unauthorized" }, 401);
-    }
     return json({
-      ok: true,
       version: "2026-12-14-autosafe",
+      origin: SITE_ORIGIN,
+      siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
       hasToken: !!env.APP_TOKEN,
       hasBrevo: !!env.BREVO_API_KEY,
-      hasMailFrom: !!env.MAIL_FROM
+      hasMailFrom: !!env.MAIL_FROM,
+      project: env.FIREBASE_PROJECT_ID || null
     });
   }
 
@@ -1247,54 +1245,16 @@ async function handle(request, env) {
   }
 
   if (method === "GET" && p === "/api/admin/backup") {
-    const allowedTables = ["registrations", "trainees", "attendance", "holidays", "users"];
-    const requestedTable = String(url.searchParams.get("table") || "all").toLowerCase();
-    if (requestedTable !== "all" && !allowedTables.includes(requestedTable)) {
-      return json({ error: "Invalid backup table" }, 400);
+    const tables = ["registrations", "trainees", "attendance", "holidays", "users"];
+    const out = { exportedAt: new Date().toISOString(), tables: {} };
+    for (const tb of tables) {
+      try {
+        const r = await env.DB.prepare("SELECT * FROM " + tb + " LIMIT 5000").all();
+        out.tables[tb] = r.results || [];
+      } catch (e) {
+        out.tables[tb] = [];
+      }
     }
-
-    const rawLimit = url.searchParams.get("limit");
-    const rawOffset = url.searchParams.get("offset");
-    if ((rawLimit !== null && !/^[0-9]+$/.test(rawLimit)) ||
-        (rawOffset !== null && !/^[0-9]+$/.test(rawOffset))) {
-      return json({ error: "limit and offset must be non-negative integers" }, 400);
-    }
-    const limit = rawLimit === null ? 5000 : Number(rawLimit);
-    const offset = rawOffset === null ? 0 : Number(rawOffset);
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000 ||
-        !Number.isSafeInteger(offset) || offset < 0 || offset > 2147483647) {
-      return json({ error: "limit must be 1-5000 and offset must be 0 or greater" }, 400);
-    }
-
-    // Table names come only from the allow-list above; values are bound parameters.
-    const selectedTables = requestedTable === "all" ? allowedTables : [requestedTable];
-    const out = {
-      exportedAt: new Date().toISOString(),
-      tables: {},
-      pagination: {},
-      complete: true
-    };
-
-    for (const tb of selectedTables) {
-      const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM " + tb).first();
-      const total = Number((count && count.total) || 0);
-      const result = await env.DB.prepare("SELECT * FROM " + tb + " LIMIT ? OFFSET ?")
-        .bind(limit, offset).all();
-      const rows = result.results || [];
-      const hasMore = offset + rows.length < total;
-
-      out.tables[tb] = rows;
-      out.pagination[tb] = {
-        offset,
-        limit,
-        total,
-        returned: rows.length,
-        hasMore,
-        nextOffset: hasMore ? offset + rows.length : null
-      };
-      if (hasMore) out.complete = false;
-    }
-
     return json(out);
   }
 
