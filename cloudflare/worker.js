@@ -382,7 +382,7 @@ function minimalDash(row) {
       totalLeave: SESSION_ALLOWED_LEAVE, hours: 0, workingDays: 0, percent: 0,
       required: 80, ok: false, safeLeaves: 0, safeByPct: 0
     },
-    month: selMonth,
+    month: todayIso().slice(0, 7),
     months: monthList(SESSION_START, todayIso()),
     session: {
       start: SESSION_START, end: SESSION_END,
@@ -517,6 +517,8 @@ async function traineeDashboard(env, t, month) {
       required: 80, ok: percent >= 80,
       safeLeaves: safeLeaves, safeByPct: safeByPct
     },
+    month: selMonth,
+    months: monthList(SESSION_START, todayIso()),
     session: {
       start: SESSION_START, end: SESSION_END,
       workingDays: SESSION_WORKING_DAYS,
@@ -605,7 +607,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     return json({
-      version: "2026-12-12-monthsheet",
+      version: "2026-12-12-sheet2",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
