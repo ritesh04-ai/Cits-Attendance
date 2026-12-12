@@ -983,7 +983,7 @@ async function handle(request, env) {
       const date = String(rec.date || b.date || todayIso()).slice(0, 10);
       if (!t || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) { skipped++; continue; }
       const raw = String(rec.status || "PRESENT").toUpperCase();
-      const status = ["PRESENT","ABSENT","LEAVE","HALF","HALF_DAY"].includes(raw) ? (raw === "HALF_DAY" ? "HALF" : raw) : "PRESENT";
+      const status = ["PRESENT","ABSENT","LEAVE","HALF","HALF_DAY"].includes(raw) ? (raw === "HALF" ? "HALF_DAY" : raw) : "PRESENT";
       const inTime = String(rec.in || "").slice(0, 8), outTime = String(rec.out || "").slice(0, 8);
       stmts.push(env.DB.prepare(
         "INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, source, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET in_time=excluded.in_time, out_time=excluded.out_time, status=excluded.status, source='admin-import', updated_at=excluded.updated_at"
