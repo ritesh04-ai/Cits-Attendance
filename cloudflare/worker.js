@@ -798,16 +798,8 @@ async function handle(request, env) {
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
 
   if (p === "/api/diag") {
-    return json({
-      version: "2026-12-14-autosafe",
-      origin: SITE_ORIGIN,
-      siteUrl: env.SITE_URL || null,
-      hasDb: !!env.DB,
-      hasToken: !!env.APP_TOKEN,
-      hasBrevo: !!env.BREVO_API_KEY,
-      hasMailFrom: !!env.MAIL_FROM,
-      project: env.FIREBASE_PROJECT_ID || null
-    });
+    /* public: sirf version - config details nahi */
+    return json({ version: "2026-12-15-quietdiag", ok: true });
   }
 
   const body = async () => {
@@ -1256,6 +1248,20 @@ async function handle(request, env) {
       }
     }
     return json(out);
+  }
+
+  if (method === "GET" && p === "/api/admin/diag") {
+    return json({
+      version: "2026-12-15-quietdiag",
+      origin: SITE_ORIGIN,
+      siteUrl: env.SITE_URL || null,
+      hasDb: !!env.DB,
+      hasToken: !!env.APP_TOKEN,
+      hasBrevo: !!env.BREVO_API_KEY,
+      hasMailFrom: !!env.MAIL_FROM,
+      project: env.FIREBASE_PROJECT_ID || null,
+      time: new Date().toISOString()
+    });
   }
 
   if (method === "GET" && p === "/api/admin/dgt-check") {
