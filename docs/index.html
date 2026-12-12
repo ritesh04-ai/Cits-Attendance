@@ -1548,58 +1548,72 @@ async function loadDashboard(){
   if (!ID_TOKEN){ $('loginMsg').textContent = 'Please sign in.'; return; }
 
   try{
-    const r = await fetch(CONFIG.server + '/api/web-login?month=' + CONFIG.month, {
+    // Worker API expects the Firebase ID token in the JSON body.
+    const r = await fetch(CONFIG.server + '/api/web-login', {
       method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + ID_TOKEN }
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: ID_TOKEN, month: CONFIG.month })
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    if (!d.user || !d.summary) throw new Error('Server returned an incomplete dashboard response.');
+
+    const isAdmin = !!d.user.isAdmin;
+    const summaryRows = d.summary.rows || [];
+    const rows = isAdmin ? summaryRows : (d.mine ? [d.mine] : []);
+    const toTime = (v) => {
+      if (v == null || v === '') return '—';
+      const n = Number(v);
+      return Number.isFinite(n) ? String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(Math.round(n % 60)).padStart(2, '0') : String(v);
+    };
+    const viewRows = rows.map(r => ({
+      ...r,
+      halfDays: r.half || 0,
+      lateCount: r.late || 0,
+      leaveRemaining: r.leaveLeft || 0,
+      avgIn: toTime(r.avgIn),
+      avgOut: toTime(r.avgOut),
+      totalHours: r.hours || 0
+    }));
 
     $('loginView').classList.add('hide');
     $('dashView').classList.remove('hide');
-    $('userName').textContent = d.user && d.user.name ? d.user.name.split(' ')[0] : 'Trainee';
-    $('userEmail').textContent = d.user ? d.user.email : '';
-    $('roleBadge').classList.toggle('hide', d.role !== 'admin');
-    TRAINEES = d.trainees || [];
+    $('userName').textContent = d.user.name ? d.user.name.split(' ')[0] : 'Trainee';
+    $('userEmail').textContent = d.user.email || '';
+    $('roleBadge').classList.toggle('hide', !isAdmin);
+    TRAINEES = isAdmin ? summaryRows : [];
     const ocr = $('ocrCard');
-    if (ocr) ocr.classList.toggle('hide', d.role !== 'admin');
+    if (ocr) ocr.classList.toggle('hide', !isAdmin);
     $('monthLabel').textContent = monthName(CONFIG.month);
 
     const alert = $('dashAlert');
-    if (d.role === 'trainee' && d.linked === false){
-      alert.textContent = 'Your email is not linked to a trainee record yet. Ask the admin to add it.';
+    if (!isAdmin && !d.mine){
+      alert.textContent = 'Your trainee record is not linked yet. Please contact the admin.';
       alert.classList.remove('hide');
     } else alert.classList.add('hide');
 
-    const rows = d.rows || [];
-    const total = (k) => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    const total = (k) => viewRows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
     $('stPresent').textContent = total('present');
     $('stAbsent').textContent = total('absent');
     $('stLeave').textContent = num(total('leaveUsed'));
     $('stLeft').textContent = num(total('leaveRemaining'));
 
-    $('dashRows').innerHTML = rows.length ? rows.map(r =>
+    $('dashRows').innerHTML = viewRows.length ? viewRows.map(r =>
       '<tr>' +
         '<td><strong>' + esc(r.name) + '</strong>' + (r.roll ? ' <span class="who">· ' + esc(r.roll) + '</span>' : '') + '</td>' +
-        '<td class="v-g">' + r.present + '</td>' +
-        '<td class="v-r">' + r.absent + '</td>' +
-        '<td>' + (r.halfDays || 0) + '</td>' +
-        '<td>' + (r.lateCount || 0) + '</td>' +
-        '<td>' + num(r.leaveUsed) + '</td>' +
+        '<td class="v-g">' + (r.present || 0) + '</td>' +
+        '<td class="v-r">' + (r.absent || 0) + '</td>' +
+        '<td>' + r.halfDays + '</td>' +
+        '<td>' + r.lateCount + '</td>' +
+        '<td>' + num(r.leaveUsed || 0) + '</td>' +
         '<td>' + num(r.leaveRemaining) + '</td>' +
-        '<td>' + esc(r.avgIn || '—') + '</td>' +
-        '<td>' + esc(r.avgOut || '—') + '</td>' +
+        '<td>' + esc(r.avgIn) + '</td>' +
+        '<td>' + esc(r.avgOut) + '</td>' +
         '<td>' + (r.totalHours || 0) + '</td>' +
       '</tr>').join('')
       : '<tr><td colspan="10" style="text-align:center;color:#5B6B7A;padding:26px">No data for this month</td></tr>';
 
-    const today = d.today || [];
-    $('todayRows').innerHTML = today.length ? today.map(t =>
-      '<tr><td>' + esc(t.name) + '</td>' +
-      '<td class="' + (t.status === 'PRESENT' ? 'v-g' : (t.status === 'ABSENT' ? 'v-r' : 'v-a')) + '">' + esc(t.status) + '</td>' +
-      '<td>' + (t.inTime || '—') + '</td><td>' + (t.outTime || '—') + '</td></tr>').join('')
-      : '<tr><td colspan="4" style="text-align:center;color:#5B6B7A;padding:22px">No attendance recorded today</td></tr>';
-
+    $('todayRows').innerHTML = '<tr><td colspan="4" style="text-align:center;color:#5B6B7A;padding:22px">Today’s detailed attendance is not included in this response.</td></tr>';
   }catch(e){
     $('loginMsg').textContent = 'Could not load data: ' + e.message;
     if (String(e.message).toLowerCase().includes('token')) logout();
