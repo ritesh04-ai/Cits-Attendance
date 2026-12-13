@@ -73,6 +73,9 @@ h2{font-size:14px;margin:16px 0 8px;color:var(--ink);font-weight:800}
 <header>
   <div class="logo"><img src="icon-192.png" alt="CITS"> CITS Admin</div>
   <div class="spacer"></div>
+  <button class="iconbtn hide" id="logoutBtn" onclick="adminLogout()" aria-label="Log out" title="Log out">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+  </button>
   <button class="iconbtn" id="themeBtn" onclick="cycleTheme()" aria-label="Theme">
     <svg id="ti-sys" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
     <svg id="ti-light" class="hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
@@ -195,6 +198,8 @@ async function doLogin(){
     try { sessionStorage.setItem("cits_admin_token", TOKEN); } catch(e){}
     $("loginView").classList.add("hide");
     $("dashView").classList.remove("hide");
+    const lb = $("logoutBtn"); if (lb) lb.classList.remove("hide");
+    startLock();
     msg("loginMsg", "");
   }catch(e){
     msg("loginMsg", e.message, "err");
@@ -202,6 +207,45 @@ async function doLogin(){
   }finally{ $("loginBtn").disabled = false; }
 }
 
+
+
+let LOCK_TIMER = null;
+const LOCK_MS = 15 * 60 * 1000;
+
+function adminLogout(reason){
+  TOKEN = "";
+  try { sessionStorage.removeItem("cits_admin_token"); } catch(e){}
+  const lv = document.getElementById("loginView"), dv = document.getElementById("dashView");
+  const lb = document.getElementById("logoutBtn");
+  if (lv) lv.classList.remove("hide");
+  if (dv) dv.classList.add("hide");
+  if (lb) lb.classList.add("hide");
+  const ti = document.getElementById("tokIn");
+  if (ti) ti.value = "";
+  msg("loginMsg", reason || "Logged out.", "ok");
+  stopLock();
+}
+
+function startLock(){
+  stopLock();
+  LOCK_TIMER = setTimeout(function(){
+    adminLogout("Session locked after 15 minutes of inactivity. Enter the token again.");
+  }, LOCK_MS);
+}
+
+function stopLock(){
+  if (LOCK_TIMER){ clearTimeout(LOCK_TIMER); LOCK_TIMER = null; }
+}
+
+["click","keydown","touchstart","scroll"].forEach(function(ev){
+  window.addEventListener(ev, function(){
+    if (TOKEN){ startLock(); }
+  }, { passive: true });
+});
+
+window.addEventListener("visibilitychange", function(){
+  if (document.visibilityState === "visible" && TOKEN){ startLock(); }
+});
 
 let SETTINGS = { mobileOtpRequired: false, holidayAbsent: false };
 
@@ -305,6 +349,19 @@ function fmtDate(v){
     $("dashView").classList.remove("hide");
   }catch(e){ TOKEN = ""; }
 })();
+
+try {
+  if (TOKEN) {
+    const lv = document.getElementById("loginView");
+    const dv = document.getElementById("dashView");
+    const lb = document.getElementById("logoutBtn");
+    if (lv) lv.classList.add("hide");
+    if (dv) dv.classList.remove("hide");
+    if (lb) lb.classList.remove("hide");
+    loadStats();
+    startLock();
+  }
+} catch(e){}
 </script>
 </body>
 </html>
