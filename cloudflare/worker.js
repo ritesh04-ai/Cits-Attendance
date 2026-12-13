@@ -305,6 +305,9 @@ async function firebaseLookup(env, idToken) {
   return {
     phoneNumber: payload.phone_number || "",
     email: payload.email || "",
+    emailVerified: payload.email_verified === true,
+    name: payload.name || "",
+    picture: payload.picture || "",
     localId: payload.user_id || payload.sub || ""
   };
 }
@@ -641,7 +644,7 @@ async function traineeDashboard(env, t, month) {
 
     if (!isHoliday && !isWeekend) {
       if (status === "PRESENT") present += 1;
-      else if (status === "HALF") present += 0.5;
+      else if (status === "HALF" || status === "HALF_DAY") present += 0.5;
       else if (status === "LEAVE") leave += 1;
       else absent += 1;
     }
@@ -799,7 +802,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-15-quietdiag", ok: true });
+    return json({ version: "2026-12-16-secfix", ok: true });
   }
 
   const body = async () => {
@@ -854,7 +857,10 @@ async function handle(request, env) {
     if (dupMobile) return json({ error: "This mobile number is already registered" }, 409);
 
     const otp = String(Math.floor(100000 + Math.random() * 900000));
-    const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity, password });
+    /* password plain me nahi - hash karke rakho */
+    const pSalt = randomHex(16);
+    const pHash = await makePasswordHash(password, pSalt);
+    const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity, passHash: pHash, passSalt: pSalt });
     await env.DB.prepare(
       "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
     ).bind(email, otp, Date.now() + 10 * 60 * 1000, payload).run();
@@ -879,7 +885,22 @@ async function handle(request, env) {
       await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
       return json({ error: "OTP expired. Send it again." }, 400);
     }
-    if (String(row.otp) !== otp) return json({ error: "Incorrect OTP" }, 400);
+    if (String(row.otp) !== otp) {
+      const key = "otptry:" + email;
+      const st = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind(key).first();
+      let tries = 0;
+      try { tries = st ? Number(JSON.parse(st.value).n) || 0 : 0; } catch (e) {}
+      tries += 1;
+      if (tries >= 5) {
+        await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
+        await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+          .bind(key, JSON.stringify({ n: 0 })).run();
+        return json({ error: "Too many wrong OTPs. Send a new OTP." }, 429);
+      }
+      await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(key, JSON.stringify({ n: tries })).run();
+      return json({ error: "Incorrect OTP (" + (5 - tries) + " tries left)" }, 400);
+    }
 
     let pl = {};
     try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
@@ -946,12 +967,15 @@ async function handle(request, env) {
     await env.DB.prepare(
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
-        status, email_verified, mobile_verified, via, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'link',?)
+        status, email_verified, mobile_verified, via, created_at, pass_hash, pass_salt)
+       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'link',?,?,?)
        ON CONFLICT(email) DO UPDATE SET
-         status='approved', email_verified=1, mobile_verified=1, created_at=excluded.created_at`
+         status='approved', email_verified=1, mobile_verified=1, created_at=excluded.created_at,
+         pass_hash=COALESCE(excluded.pass_hash, registrations.pass_hash),
+         pass_salt=COALESCE(excluded.pass_salt, registrations.pass_salt)`
     ).bind(pl.email || link.email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
-           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now).run();
+           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
+           pl.passHash || null, pl.passSalt || null).run();
 
     await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
@@ -1031,7 +1055,7 @@ async function handle(request, env) {
       ok: true,
       user: { email: row.email, name: row.name, isAdmin: false },
       session: await makeSession(env, row.email),
-      summary, mine, dash, dashErr,
+      summary: { ...summary, rows: mine ? [mine] : [] }, mine, dash, dashErr,
       holidays: await allHolidays(env)
     });
   }
@@ -1097,7 +1121,7 @@ async function handle(request, env) {
     return json({
       ok: true,
       user: { email: guser.email, name: guser.name, isAdmin },
-      summary, mine,
+      summary: { ...summary, rows: mine ? [mine] : [] }, mine,
       holidays: await allHolidays(env)
     });
   }
@@ -1130,8 +1154,9 @@ async function handle(request, env) {
     for (const r of rows) {
       const date = String(r.date || "").slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      if (date > todayIso()) continue;   /* future date allowed nahi */
       const st = String(r.status || "PRESENT").toUpperCase();
-      const status = ["PRESENT", "ABSENT", "LEAVE", "HALF"].includes(st) ? st : "PRESENT";
+      const status = ["PRESENT","ABSENT","LEAVE","HALF","HALF_DAY"].includes(st) ? (st === "HALF" ? "HALF_DAY" : st) : "PRESENT";
       stmts.push(env.DB.prepare(
         `INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, source, updated_at)
          VALUES (?,?,?,?,?,?,'trainee',?)
@@ -1171,7 +1196,7 @@ async function handle(request, env) {
     const records = Array.isArray(b.records) ? b.records.slice(0, 500) : [];
     if (!records.length) return json({ error: "No attendance rows supplied" }, 400);
     const trainees = await env.DB.prepare("SELECT id, name, roll FROM trainees WHERE active = 1").all();
-    const norm = v => String(v || "").trim().toLowerCase().replace(/\\s+/g, " ");
+    const norm = v => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
     const byName = new Map();
     for (const t of (trainees.results || [])) { byName.set(norm(t.name), t); if (t.roll) byName.set(norm(t.roll), t); }
     const now = new Date().toISOString(), stmts = [];
@@ -1179,7 +1204,7 @@ async function handle(request, env) {
     for (const rec of records) {
       const t = byName.get(norm(rec.name));
       const date = String(rec.date || b.date || todayIso()).slice(0, 10);
-      if (!t || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) { skipped++; continue; }
+      if (!t || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { skipped++; continue; }
       const raw = String(rec.status || "PRESENT").toUpperCase();
       const status = ["PRESENT","ABSENT","LEAVE","HALF","HALF_DAY"].includes(raw) ? (raw === "HALF" ? "HALF_DAY" : raw) : "PRESENT";
       const inTime = String(rec.in || "").slice(0, 8), outTime = String(rec.out || "").slice(0, 8);
@@ -1252,7 +1277,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-15-quietdiag",
+      version: "2026-12-16-secfix",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
