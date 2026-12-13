@@ -169,7 +169,7 @@ const API = "https://citsattendance2.riteshsayam2004.workers.dev";
 const DAY = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 let SESSION = "";
-try { SESSION = localStorage.getItem("cits_app_session") || ""; } catch(e){}
+try { SESSION = sessionStorage.getItem("cits_app_session") || ""; } catch(e){}
 
 /* ---------- theme ---------- */
 function applyTheme(mode){
@@ -218,7 +218,7 @@ async function doLogin(){
   try{
     const d = await api("/api/password-login", { id: id, password: pw });
     SESSION = d.session || "";
-    try { localStorage.setItem("cits_app_session", SESSION); } catch(e){}
+    try { sessionStorage.setItem("cits_app_session", SESSION); } catch(e){}
     if (d.dash) showDash(d.dash);
     else { const m = await api("/api/me", { session: SESSION }); showDash(m); }
     msg("loginMsg", "");
@@ -231,7 +231,7 @@ async function doLogin(){
 
 function signOut(){
   SESSION = "";
-  try { localStorage.removeItem("cits_app_session"); } catch(e){}
+  try { sessionStorage.removeItem("cits_app_session"); } catch(e){}
   $("dashView").classList.add("hide");
   $("loginView").classList.remove("hide");
   $("outBtn").classList.add("hide");
@@ -382,7 +382,7 @@ function onFile(ev){
         if (!window.Tesseract){
           await new Promise(function(res, rej){
             const sc = document.createElement("script");
-            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
             sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
           });
         }
@@ -465,7 +465,7 @@ async function saveRows(){
     showDash(d);
   }catch(e){
     SESSION = "";
-    try { localStorage.removeItem("cits_app_session"); } catch(err){}
+    try { sessionStorage.removeItem("cits_app_session"); } catch(err){}
   }
 })();
 </script>

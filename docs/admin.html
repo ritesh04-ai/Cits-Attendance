@@ -116,7 +116,7 @@ h2{font-size:14px;margin:16px 0 8px;color:var(--ink);font-weight:800}
 <script>
 const API = "https://citsattendance2.riteshsayam2004.workers.dev";
 let TOKEN = "";
-try { TOKEN = localStorage.getItem("cits_admin_token") || ""; } catch(e){}
+try { TOKEN = sessionStorage.getItem("cits_admin_token") || ""; } catch(e){}
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -147,7 +147,7 @@ async function doLogin(){
   msg("loginMsg", "Checking...");
   try{
     await loadStats();
-    try { localStorage.setItem("cits_admin_token", TOKEN); } catch(e){}
+    try { sessionStorage.setItem("cits_admin_token", TOKEN); } catch(e){}
     $("loginView").classList.add("hide");
     $("dashView").classList.remove("hide");
     msg("loginMsg", "");

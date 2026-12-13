@@ -1906,7 +1906,7 @@ async function loadTesseract(){
   if (window.Tesseract) return window.Tesseract;
   await new Promise((resolve, reject) => {
     const sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
     sc.onload = resolve;
     sc.onerror = () => reject(new Error("OCR library did not load. Check your internet."));
     document.head.appendChild(sc);
@@ -2366,7 +2366,7 @@ function tdFile(ev){
         if (!window.Tesseract){
           await new Promise(function(res, rej){
             const sc = document.createElement("script");
-            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
             sc.onload = res; sc.onerror = rej;
             document.head.appendChild(sc);
           });
