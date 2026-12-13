@@ -2434,7 +2434,7 @@ function renderDash(dash){
     "</div>" +
     '<div class="td-upload">' +
       '<label class="td-file">PNG / JPG / JPEG<input type="file" accept="image/png,image/jpeg,image/jpg,image/webp,image/*" multiple onchange="tdFile(event)"></label>' +
-      '<label class="td-file">PDF / CSV / XML<input type="file" accept="application/pdf,.pdf,.csv,.xml,.txt,text/csv,text/xml,text/plain" multiple onchange="tdFile(event)"></label>' +
+      '<label class="td-file">PDF / CSV / XML<input type="file" accept="application/pdf,.pdf,.csv,.xml,.txt,.xlsx,.xls,text/csv,text/xml,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple onchange="tdFile(event)"></label>' +
       '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save</button>' +
       '<button class="td-del" onclick="tdDeleteMonth()">Delete</button>' +
     "</div>" +
@@ -2618,8 +2618,10 @@ function tdFile(ev){
 
   const pdfFiles = files.filter(function(f){ return /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name); });
   const restFiles = files.filter(function(f){ return pdfFiles.indexOf(f) === -1; });
-  const textFiles = restFiles.filter(function(f){ return !/^image\//.test(f.type); });
-  const imgFiles = restFiles.filter(function(f){ return /^image\//.test(f.type); });
+  const xlsFiles = restFiles.filter(function(f){ return /\.xlsx?$/i.test(f.name); });
+  const docFiles = restFiles.filter(function(f){ return xlsFiles.indexOf(f) === -1; });
+  const textFiles = docFiles.filter(function(f){ return !/^image\//.test(f.type); });
+  const imgFiles = docFiles.filter(function(f){ return /^image\//.test(f.type); });
 
   const allRows = [];
   let done = 0;
@@ -2642,6 +2644,21 @@ function tdFile(ev){
   }
 
   function tick(){ done++; if (done >= files.length) finish(); }
+
+  /* Excel files - SheetJS se CSV me badlo */
+  xlsFiles.forEach(function(f){
+    (async function(){
+      try{
+        const XLSX = await loadSheetJs();
+        const buf = await f.arrayBuffer();
+        const wb = XLSX.read(buf, { type: "array" });
+        const sh = wb.Sheets[wb.SheetNames[0]];
+        const csv = XLSX.utils.sheet_to_csv(sh, { blankrows: false });
+        tdParseText(csv).forEach(function(r){ allRows.push(r); });
+      }catch(e){ /* ek file fail ho to baaki chalein */ }
+      tick();
+    })();
+  });
 
   /* text files - turant */
   textFiles.forEach(function(f){
@@ -2737,6 +2754,21 @@ function tdFile(ev){
   })();
 }
 
+
+
+let SHEETJS_READY = null;
+async function loadSheetJs(){
+  if (window.XLSX) return window.XLSX;
+  if (SHEETJS_READY) return SHEETJS_READY;
+  SHEETJS_READY = new Promise(function(res, rej){
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+    sc.onload = function(){ res(window.XLSX); };
+    sc.onerror = rej;
+    document.head.appendChild(sc);
+  });
+  return SHEETJS_READY;
+}
 
 let PDFJS_READY = null;
 async function loadPdfJs(){
