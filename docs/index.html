@@ -2578,6 +2578,7 @@ function tdParseText(text){
 
 let OCR_WORKER = null;
 let OCR_READY = null;
+let OCR_WORKER_READY = null;
 let UP_PCT = 0;
 let UP_TIMER = null;
 let UP_STAGE = "Files prepare ho rahi hain";
@@ -2600,28 +2601,49 @@ function loadTesseractScript(){
   if (window.Tesseract) return Promise.resolve(window.Tesseract);
   if (OCR_READY) return OCR_READY;
   OCR_READY = new Promise(function(resolve, reject){
+    let settled = false;
     const sc = document.createElement("script");
+    const timer = setTimeout(function(){
+      if (settled) return;
+      settled = true;
+      OCR_READY = null;
+      reject(new Error("Tesseract library load timeout: 30 seconds mein CDN se JavaScript nahi aayi."));
+    }, 30000);
     sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
     sc.async = true;
     sc.onload = function(){
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       if (window.Tesseract) resolve(window.Tesseract);
-      else reject(new Error("Tesseract library load hui, lekin OCR engine nahi mila."));
+      else {
+        OCR_READY = null;
+        reject(new Error("Tesseract library load hui, lekin window.Tesseract available nahi hai."));
+      }
     };
     sc.onerror = function(){
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       OCR_READY = null;
-      reject(new Error("Tesseract CDN load nahi hua. Internet connection ya CDN block ho sakta hai."));
+      reject(new Error("Tesseract CDN load nahi hua. Internet connection, CDN ya browser restriction check karein."));
     };
     document.head.appendChild(sc);
   });
   return OCR_READY;
 }
-async function getOcrWorker(){
-  if (OCR_WORKER) return OCR_WORKER;
-  setOcrStage("OCR engine load ho raha hai (pehli baar thoda samay lag sakta hai)", 0);
-  const T = await loadTesseractScript();
-  setOcrStage("OCR Worker start ho raha hai…", 0);
-  try{
-    OCR_WORKER = await T.createWorker("eng", 1, {
+function getOcrWorker(){
+  if (OCR_WORKER) return Promise.resolve(OCR_WORKER);
+  if (OCR_WORKER_READY) return OCR_WORKER_READY;
+
+  OCR_WORKER_READY = (async function(){
+    setOcrStage("OCR engine load ho raha hai", 0);
+    const T = await loadTesseractScript();
+    setOcrStage("OCR Worker start ho raha hai", 0);
+
+    let timedOut = false;
+    let timer = null;
+    const createPromise = T.createWorker("eng", 1, {
       workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/worker.min.js",
       workerBlobURL: true,
       cacheMethod: "write",
@@ -2640,26 +2662,60 @@ async function getOcrWorker(){
         }
       },
       errorHandler: function(err){
+        const detail = err && err.message ? err.message : String(err || "Unknown worker error");
         console.error("Tesseract worker error:", err);
+        setOcrStage("OCR Worker error: " + detail.slice(0, 180), 0);
+        tdSetMsg("OCR Worker error: " + detail, "err");
       }
     }, {
       tessedit_pageseg_mode: "6",
       load_system_dawg: "0",
       load_freq_dawg: "0",
       preserve_interword_spaces: "1"
+    }).then(function(worker){
+      if (timedOut){
+        try { worker.terminate(); } catch(e){}
+        throw new Error("OCR Worker timeout ke baad late start hua; page refresh karke dobara try karein.");
+      }
+      return worker;
     });
-    return OCR_WORKER;
-  }catch(err){
+
+    const timeoutPromise = new Promise(function(resolve, reject){
+      timer = setTimeout(function(){
+        timedOut = true;
+        reject(new Error("OCR Worker initialization timeout: 90 seconds tak ready nahi hua. Network/CDN, Worker ya WASM loading fail ho sakti hai."));
+      }, 90000);
+    });
+
+    try{
+      OCR_WORKER = await Promise.race([createPromise, timeoutPromise]);
+      setOcrStage("OCR Worker ready", 100);
+      return OCR_WORKER;
+    }finally{
+      if (timer) clearTimeout(timer);
+    }
+  })().catch(function(err){
     OCR_WORKER = null;
+    OCR_WORKER_READY = null;
     OCR_READY = null;
-    throw new Error("OCR Worker start nahi hua: " + (err && err.message ? err.message : err));
-  }
+    const detail = err && err.message ? err.message : String(err || "Unknown OCR error");
+    console.error("OCR initialization failed:", err);
+    setOcrStage("OCR start fail: " + detail.slice(0, 180), 0);
+    tdSetMsg("OCR start fail: " + detail, "err");
+    throw new Error(detail);
+  });
+
+  return OCR_WORKER_READY;
 }
 function preloadOcr(){
   if (OCR_WORKER) return Promise.resolve(OCR_WORKER);
-  return getOcrWorker().catch(function(){ return null; });
+  return getOcrWorker().catch(function(err){
+    const detail = err && err.message ? err.message : String(err || "Unknown OCR error");
+    console.error("OCR preload failed:", err);
+    tdSetMsg("OCR preload fail: " + detail, "err");
+    return null;
+  });
 }
-
 const SEEN_FILES = new Set();
 
 async function tdFile(ev){
