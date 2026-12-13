@@ -802,7 +802,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-16-hard20", ok: true });
+    return json({ version: "2026-12-17-emailreset", ok: true });
   }
 
   const body = async () => {
@@ -1083,6 +1083,83 @@ async function handle(request, env) {
     return json({ ok: true, message: "Password updated. You can sign in now." });
   }
 
+  /* ---------- forgot password via EMAIL (secure) ---------- */
+  if (method === "POST" && p === "/api/password-reset/email-otp") {
+    if (tooMany("rste:" + ip, 5, 15 * 60 * 1000)) {
+      return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
+    }
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      return json({ error: "Enter a valid email address" }, 400);
+    }
+    const row = await env.DB.prepare("SELECT email, name FROM registrations WHERE email = ?").bind(email).first();
+    /* user enumeration na ho - hamesha same jawab */
+    if (!row) {
+      return json({ ok: true, message: "If this email is registered, an OTP has been sent." });
+    }
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
+    ).bind("reset:" + email, otp, Date.now() + 10 * 60 * 1000, "{}").run();
+    try {
+      await sendMail(env, email, "CITS Attendance - password reset OTP",
+        "Your password reset OTP: " + otp + "\n\nIt is valid for 10 minutes.\nIf you did not ask for this, ignore this email.");
+    } catch (e) {
+      await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind("reset:" + email).run();
+      return json({ error: "Could not send the email. Try again." }, 500);
+    }
+    return json({ ok: true, message: "If this email is registered, an OTP has been sent." });
+  }
+
+  if (method === "POST" && p === "/api/password-reset/email-verify") {
+    if (tooMany("rstv:" + ip, 10, 15 * 60 * 1000)) {
+      return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
+    }
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    const otp = String(b.otp || "").trim();
+    const password = String(b.password || "");
+    if (!validPassword(password)) {
+      return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
+    }
+    const key = "reset:" + email;
+    const row = await env.DB.prepare("SELECT * FROM otp WHERE email = ?").bind(key).first();
+    if (!row) return json({ error: "Request a new OTP." }, 400);
+    if (Date.now() > Number(row.expires_at)) {
+      await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
+      return json({ error: "OTP expired. Request a new one." }, 400);
+    }
+    if (!safeEqual(String(row.otp), otp)) {
+      const tkey = "rsttry:" + email;
+      const st = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind(tkey).first();
+      let tries = 0;
+      try { tries = st ? Number(JSON.parse(st.value).n) || 0 : 0; } catch (e) {}
+      tries += 1;
+      if (tries >= 5) {
+        await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
+        await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+          .bind(tkey, JSON.stringify({ n: 0 })).run();
+        return json({ error: "Too many wrong OTPs. Request a new one." }, 429);
+      }
+      await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(tkey, JSON.stringify({ n: tries })).run();
+      return json({ error: "Incorrect OTP (" + (5 - tries) + " tries left)" }, 400);
+    }
+
+    const acct = await env.DB.prepare("SELECT email FROM registrations WHERE email = ?").bind(email).first();
+    if (!acct) return json({ error: "No account found for this email" }, 404);
+
+    const salt = randomHex(16);
+    const passHash = await makePasswordHash(password, salt);
+    await env.DB.prepare("UPDATE registrations SET pass_hash = ?, pass_salt = ? WHERE email = ?")
+      .bind(passHash, salt, email).run();
+
+    await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
+    await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("bf:" + email).run();
+    return json({ ok: true, message: "Password updated. You can sign in now." });
+  }
+
   if (method === "POST" && p === "/api/web-login") {
     const b = await body();
     let guser;
@@ -1280,7 +1357,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-16-hard20",
+      version: "2026-12-17-emailreset",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
