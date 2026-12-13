@@ -894,6 +894,23 @@ async function handle(request, env) {
 
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
 
+  if (method === "GET" && p === "/api/public-stats") {
+    try {
+      const t = await env.DB.prepare("SELECT COUNT(*) AS n FROM trainees").first();
+      const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM attendance").first();
+      const sess = await getActiveSession(env);
+      return json({
+        trainees: (t && t.n) || 0,
+        records: (r && r.n) || 0,
+        session: sess.code || "",
+        start: sess.start_date || "",
+        end: sess.end_date || ""
+      });
+    } catch (e) {
+      return json({ trainees: 0, records: 0, session: "", start: "", end: "" });
+    }
+  }
+
   if (method === "GET" && p === "/api/config") {
     return json({
       mobileOtpRequired: await getMobileOtpMode(env),
@@ -903,7 +920,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-18-otptoggle", ok: true });
+    return json({ version: "2026-12-19-stats", ok: true });
   }
 
   const body = async () => {
@@ -1518,7 +1535,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-18-otptoggle",
+      version: "2026-12-19-stats",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
