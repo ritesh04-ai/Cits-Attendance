@@ -592,6 +592,11 @@
   [data-theme="dark"] .holiday-card,[data-theme="dark"] .hcard{background:var(--white);border-color:var(--line)}
   .info-strip{margin-top:18px;text-align:center}
   .step3{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  @media(max-width:820px){
+    .step3{flex-direction:column;align-items:stretch;gap:8px;max-width:360px;margin:0 auto}
+    .step3 .s{justify-content:flex-start;padding:10px 14px}
+    .step3 .s span{font-size:13px}
+  }
   .step3 .s{display:flex;align-items:center;gap:7px;background:var(--white);border:1px solid var(--line);border-radius:11px;padding:8px 12px}
   .step3 .s b{width:20px;height:20px;border-radius:50%;background:var(--navy-2);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
   .step3 .s span{font-size:12.5px;font-weight:600;color:var(--ink)}
@@ -1091,7 +1096,7 @@
               </div>
               <div class="hint" id="rgMobileMsg"></div>
 
-              <div class="rg-mini">Step 1 — verify email</div>
+              <div class="rg-mini">Verify email</div>
               <button class="btn-soft" id="rgEmailSend" onclick="startRegistration()">Send OTP to email</button>
               <div id="regOtpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-rgOtp">
@@ -1595,6 +1600,7 @@ async function loadPublicStats(){
 }
 
 let A2HS_DEFERRED = null;
+window.addEventListener("resize", function(){ try{ fitCard(); }catch(e){} });
 window.addEventListener("beforeinstallprompt", function(e){
   e.preventDefault();
   A2HS_DEFERRED = e;
@@ -2094,6 +2100,28 @@ function togglePwMode(){
   $("pwToggle").textContent = on ? "Hide password sign in" : "Sign in with password";
   if (!on) $("forgotBox").classList.add("hide");
 }
+
+function fitCard(){
+  const card = document.querySelector(".auth-card");
+  if (!card) return;
+  if (window.innerWidth > 820){ card.style.height = ""; return; }
+  const active = card.classList.contains("active")
+    ? card.querySelector(".form-box.register")
+    : card.querySelector(".form-box.login");
+  if (!active) return;
+  const banner = 180;
+  let bottom = 0;
+  for (let i = 0; i < active.children.length; i++){
+    const k = active.children[i];
+    if (!k || k.offsetHeight === 0) continue;
+    const b = k.offsetTop + k.offsetHeight;
+    if (b > bottom) bottom = b;
+  }
+  const need = banner + bottom + 26;
+  const max = window.innerHeight - 92;
+  card.style.height = Math.min(Math.max(need, 420), max) + "px";
+}
+
 function toggleForgot(){
   $("forgotBox").classList.toggle("hide");
   $("fpMsg").textContent = "";
@@ -2103,6 +2131,7 @@ function toggleForgot(){
     if (card) card.classList.toggle("fp-open", open);
   }catch(e){}
   try{ if (open) fpMode("email"); }catch(e){}
+  setTimeout(fitCard, 60);
 }
 
 async function passwordLogin(){
@@ -2941,6 +2970,7 @@ async function fpReset(){
 
 /* ---------------- auth card mode (login <-> register) ---------------- */
 function setAuthMode(register){
+  setTimeout(fitCard, 120);
   const card = document.getElementById("authCard");
   if (!card) return;
   card.classList.toggle("active", !!register);
