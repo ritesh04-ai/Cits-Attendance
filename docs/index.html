@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src blob:; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -648,6 +648,13 @@
   .td-fill.low{background:#C0392B}
   .td-note{font-size:12px;color:#5B6B7A;line-height:1.5}
   .td-note b{color:#0F4C81}
+  .td-history{margin-top:14px}
+  .td-hist-title{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
+  .td-hist-card{background:#F6F9FC;border:1px solid #E4ECF3;border-radius:12px;padding:10px 12px;margin-bottom:8px}
+  .td-hist-head{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}
+  .td-hist-head span{color:var(--muted);font-size:11.5px}
+  .td-hist-row{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);padding:2px 0}
+  [data-theme="dark"] .td-hist-card{background:#16222F;border-color:#2E4358}
   .td-upload{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
   .td-file{flex:1;min-width:150px;display:flex;align-items:center;justify-content:center;height:42px;border:1px dashed #B9C9D8;border-radius:11px;background:#fff;color:#0F4C81;font-size:13px;font-weight:700;cursor:pointer}
   .td-file input{display:none}
@@ -1005,9 +1012,9 @@
                 <span data-r="sym">One symbol (!@#$%)</span>
               </div>
 
-              <div class="rg-mini">Step 1 — verify mobile</div>
-              <button class="btn-soft" onclick="regSendMobileOtp()">Send OTP to mobile</button>
-              <div id="rgMobileBox" class="hide" style="margin-top:8px">
+              <div class="rg-mini" data-mobile-step style="display:none">Step 1 — verify mobile</div>
+              <button class="btn-soft" data-mobile-btn style="display:none" onclick="regSendMobileOtp()">Send OTP to mobile</button>
+              <div id="rgMobileBox" class="hide" style="display:none;margin-top:8px">
                 <div class="otp-card" id="otpCard-rgMobileOtp">
                   <div class="otp-title">Enter the code</div>
                   <div class="otp-sub">Enter the 6-digit code sent to your mobile.</div>
@@ -1021,8 +1028,8 @@
               </div>
               <div class="hint" id="rgMobileMsg"></div>
 
-              <div class="rg-mini">Step 2 — verify email</div>
-              <button class="btn-soft" id="rgEmailSend" onclick="startRegistration()" disabled>Send OTP to email</button>
+              <div class="rg-mini">Step 1 — verify email</div>
+              <button class="btn-soft" id="rgEmailSend" onclick="startRegistration()">Send OTP to email</button>
               <div id="regOtpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-rgOtp">
                   <div class="otp-title">Enter the code</div>
@@ -1489,13 +1496,33 @@ async function regVerifyMobileOtp(){
   }
 }
 
+
+let MOBILE_OTP_ON = false;
+async function loadRegConfig(){
+  try{
+    const r = await fetch(CONFIG.server + "/api/config");
+    const d = await r.json();
+    MOBILE_OTP_ON = !!d.mobileOtpRequired;
+  }catch(e){ MOBILE_OTP_ON = false; }
+  const step = document.querySelector('.rg-mini[data-mobile-step]');
+  const btn = document.querySelector('[data-mobile-btn]');
+  const box = $("rgMobileBox");
+  const emailBtn = $("rgEmailSend");
+  if (MOBILE_OTP_ON){
+    if (step) step.style.display = "";
+    if (btn) btn.style.display = "";
+    if (emailBtn) emailBtn.disabled = true;
+  } else {
+    if (step) step.style.display = "none";
+    if (btn) btn.style.display = "none";
+    if (box) box.classList.add("hide");
+    if (emailBtn) emailBtn.disabled = false;
+  }
+}
+
 async function startRegistration(){
   const msg = $('regMsg');
   const payload = regFormData();
-  if (!regMobileToken){
-    msg.textContent = 'Verify your mobile number first (Step 1).';
-    return;
-  }
   if (!pwValid($('rgPass').value)){
     msg.textContent = 'Password needs 8+ characters with a capital, a small letter, a number and a symbol.';
     return;
@@ -2222,13 +2249,14 @@ function renderDash(dash){
       '<div class="td-leave-note">You can take <b>' + (st.safeLeaves || 0) + ' more days</b> off and still keep 80% attendance.</div>' +
     "</div>" +
     '<div class="td-upload">' +
-      '<label class="td-file">Choose screenshot / XML<input type="file" accept="image/*,.xml,.csv,.txt" multiple onchange="tdFile(event)"></label>' +
+      '<label class="td-file">Choose screenshot / XML<input type="file" accept="image/*,.pdf,.xml,.csv,.txt" multiple onchange="tdFile(event)"></label>' +
       '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save</button>' +
       '<button class="td-del" onclick="tdDeleteMonth()">Delete</button>' +
     "</div>" +
     '<div id="tdPreview" class="td-preview hide"></div>' +
     (TD.err ? '<div class="td-msg err">Note: kuch data load nahi hua — ' + esc(TD.err) + '</div>' : '') +
     '<div class="td-msg" id="tdMsg"></div>' +
+    '<div id="tdHistory" class="td-history hide"></div>' +
     '<div class="td-monthbar">' +
       '<label>Month</label>' +
       '<select onchange="tdMonth(this.value)">' +
@@ -2334,6 +2362,17 @@ function tdParseText(text){
 }
 
 let OCR_WORKER = null;
+let UP_PCT = 0;
+let UP_TIMER = null;
+function startUploadTicker(prefix){
+  stopUploadTicker();
+  UP_TIMER = setInterval(function(){ tdSetMsg(prefix + " · " + UP_PCT + "%"); }, 400);
+}
+function stopUploadTicker(){
+  if (UP_TIMER){ clearInterval(UP_TIMER); UP_TIMER = null; }
+}
+
+
 
 /* dashboard khulte hi OCR engine background me taiyar karo */
 function preloadOcr(){
@@ -2354,7 +2393,12 @@ function preloadOcr(){
           tessedit_pageseg_mode: "6",
           load_system_dawg: "0",
           load_freq_dawg: "0",
-          preserve_interword_spaces: "1"
+          preserve_interword_spaces: "1",
+          logger: function(m){
+            if (m && m.status === "recognizing text" && typeof m.progress === "number"){
+              UP_PCT = Math.round(m.progress * 100);
+            }
+          }
         });
       }
     }catch(e){ /* chup-chaap fail */ }
@@ -2381,11 +2425,13 @@ function tdFile(ev){
     tdSetMsg("Ye file(s) pehle padh li gayi hain. Nayi file chuno.", "err");
     return;
   }
-  tdSetMsg((files.length > 1 ? (files.length + " files padh raha hoon...") : "Screenshot padh raha hoon...") +
+  tdSetMsg("Uploading... " + files.length + " file" + (files.length > 1 ? "s" : "") +
            (skipped ? " (" + skipped + " duplicate skip)" : ""));
 
-  const textFiles = files.filter(function(f){ return !/^image\//.test(f.type); });
-  const imgFiles = files.filter(function(f){ return /^image\//.test(f.type); });
+  const pdfFiles = files.filter(function(f){ return /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name); });
+  const restFiles = files.filter(function(f){ return pdfFiles.indexOf(f) === -1; });
+  const textFiles = restFiles.filter(function(f){ return !/^image\//.test(f.type); });
+  const imgFiles = restFiles.filter(function(f){ return /^image\//.test(f.type); });
 
   const allRows = [];
   let done = 0;
@@ -2400,6 +2446,7 @@ function tdFile(ev){
       tdSetMsg("Koi date nahi mili. Saaf screenshot lo ya CSV/XML use karo.", "err");
       return;
     }
+    stopUploadTicker();
     autoPickMonth(rows);
     showPreview(rows);
     const sb = $("tdSaveBtn"); if (sb) sb.disabled = false;
@@ -2419,7 +2466,7 @@ function tdFile(ev){
     fr.readAsText(f);
   });
 
-  if (!imgFiles.length){ return; }
+  if (!imgFiles.length && !pdfFiles.length){ return; }
 
   (async function(){
     try{
@@ -2441,9 +2488,35 @@ function tdFile(ev){
         });
       }
       const worker = OCR_WORKER;
+      UP_PCT = 0;
+      startUploadTicker("Uploading...");
+      if (pdfFiles.length){
+        const pdfjs = await loadPdfJs();
+        for (let pf = 0; pf < pdfFiles.length; pf++){
+          tdSetMsg("Uploading... PDF " + (pf + 1) + "/" + pdfFiles.length + " · " + UP_PCT + "%");
+          try{
+            const buf = await pdfFiles[pf].arrayBuffer();
+            const doc = await pdfjs.getDocument({ data: buf }).promise;
+            const pages = Math.min(doc.numPages, 12);
+            for (let pg = 1; pg <= pages; pg++){
+              const page = await doc.getPage(pg);
+              const base = page.getViewport({ scale: 1 });
+              const sc2 = Math.min(2, 1200 / base.width);
+              const vp = page.getViewport({ scale: sc2 });
+              const cv = document.createElement("canvas");
+              cv.width = vp.width; cv.height = vp.height;
+              await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+              const res = await worker.recognize(cv);
+              tdParseText(res.data.text || "").forEach(function(r){ allRows.push(r); });
+            }
+          }catch(e){ /* ek pdf fail ho to baaki chalein */ }
+          tick();
+        }
+      }
+
       for (let i = 0; i < imgFiles.length; i++){
         const f = imgFiles[i];
-        tdSetMsg("Padh raha hoon... " + (i + 1) + "/" + imgFiles.length);
+        tdSetMsg("Uploading... " + (i + 1) + "/" + imgFiles.length + " · " + UP_PCT + "%");
         try{
           const img = await loadImage(f);
           const MAXW = 650;
@@ -2469,6 +2542,26 @@ function tdFile(ev){
   })();
 }
 
+
+let PDFJS_READY = null;
+async function loadPdfJs(){
+  if (window.pdfjsLib) return window.pdfjsLib;
+  if (PDFJS_READY) return PDFJS_READY;
+  PDFJS_READY = new Promise(function(res, rej){
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
+    sc.onload = function(){
+      try{
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+      }catch(e){}
+      res(window.pdfjsLib);
+    };
+    sc.onerror = rej;
+    document.head.appendChild(sc);
+  });
+  return PDFJS_READY;
+}
+
 function loadImage(file){
   return new Promise(function(res, rej){
     const fr = new FileReader();
@@ -2481,6 +2574,29 @@ function loadImage(file){
     fr.onerror = rej;
     fr.readAsDataURL(file);
   });
+}
+
+
+async function loadHistory(){
+  const box = $("tdHistory");
+  if (!box) return;
+  try{
+    const r = await fetch(CONFIG.server + "/api/my-history", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: ID_TOKEN || "", session: TD.session || "" })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.history || !d.history.length){ box.classList.add("hide"); return; }
+    box.innerHTML = "<div class='td-hist-title'>Past sessions</div>" + d.history.map(function(h){
+      return "<div class='td-hist-card'>" +
+        "<div class='td-hist-head'><b>" + esc(h.session) + "</b><span>" + h.days.length + " days</span></div>" +
+        "<div class='td-hist-row'><span>Present</span><b class='g'>" + h.present + "</b></div>" +
+        "<div class='td-hist-row'><span>Absent</span><b class='r'>" + h.absent + "</b></div>" +
+        "<div class='td-hist-row'><span>Leave</span><b class='b'>" + h.leave + "</b></div>" +
+        "</div>";
+    }).join("");
+    box.classList.remove("hide");
+  }catch(e){ box.classList.add("hide"); }
 }
 
 async function tdDeleteMonth(){

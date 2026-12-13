@@ -47,6 +47,18 @@ h2{font-size:14px;margin:16px 0 8px;color:var(--ink);font-weight:800}
 .row .nm{font-weight:700;color:var(--ink)}
 .row .em{font-size:11px;color:var(--muted);word-break:break-all}
 .row .r{text-align:right;white-space:nowrap;font-size:11px;color:var(--muted)}
+.del{margin-top:6px;border:1px solid #E7B4AE;background:#FDECEA;color:#B42318;font-family:inherit;font-size:11px;font-weight:800;padding:5px 9px;border-radius:8px;cursor:pointer}
+.del:hover{background:#F9D9D5}
+[data-theme="dark"] .del{background:#331714;border-color:#5A2620;color:#F0A9A0}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.set-row:last-of-type{border-bottom:0}
+.set-l b{display:block;font-size:13.5px}
+.set-l span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.sw{min-width:64px;border:1px solid #CFDDEA;background:#F3F7FB;color:#5B6B7A;font-family:inherit;
+    font-size:12px;font-weight:800;padding:8px 12px;border-radius:9px;cursor:pointer}
+.sw.on{background:#0F4C81;border-color:#0F4C81;color:#fff}
+[data-theme="dark"] .sw{background:#16222F;border-color:#2E4358;color:#AFC6D8}
+[data-theme="dark"] .sw.on{background:#1A6AAE;border-color:#1A6AAE;color:#fff}
 .chip{font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px}
 .chip.p{background:#E6F5EC;color:#1E7F4F}
 .chip.a{background:#FDECEA;color:#C0392B}
@@ -109,6 +121,19 @@ h2{font-size:14px;margin:16px 0 8px;color:var(--ink);font-weight:800}
       <h2>By institute</h2>
       <div class="list" id="instList"><div class="row">No data</div></div>
     </div>
+
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="set-row">
+        <div class="set-l"><b>Mobile OTP at registration</b><span>Off = only email OTP (free). On = mobile and email both.</span></div>
+        <button type="button" class="sw" id="swMobile" onclick="toggleSetting('mobileOtpRequired')">OFF</button>
+      </div>
+      <div class="set-row">
+        <div class="set-l"><b>Holidays counted as absent</b><span>Off = NSTI rule (holidays excluded). On = DGT style.</span></div>
+        <button type="button" class="sw" id="swHoliday" onclick="toggleSetting('holidayAbsent')">OFF</button>
+      </div>
+      <div class="hint" id="setMsg"></div>
+    </div>
   </section>
 
 </div>
@@ -120,6 +145,26 @@ try { TOKEN = sessionStorage.getItem("cits_admin_token") || ""; } catch(e){}
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function removeReg(email){
+  if (!email) return;
+  if (!confirm("Delete " + email + " and all their attendance?")) return;
+  msg("statMsg", "Deleting " + email + "...");
+  try{
+    const r = await fetch(API + "/api/registrations/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
+      body: JSON.stringify({ email: email })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    msg("statMsg", "Deleted " + email);
+    load();
+  }catch(e){
+    msg("statMsg", "Delete failed: " + e.message);
+  }
+}
+
 function msg(id, t, k){ const el = $(id); if (!el) return; el.textContent = t || ""; el.className = "msg" + (k ? " " + k : ""); }
 
 function applyTheme(mode){
@@ -157,6 +202,49 @@ async function doLogin(){
   }finally{ $("loginBtn").disabled = false; }
 }
 
+
+let SETTINGS = { mobileOtpRequired: false, holidayAbsent: false };
+
+async function loadSettings(){
+  try{
+    const r = await fetch(API + "/api/admin/setting", { headers: { "X-Auth-Token": TOKEN } });
+    const d = await r.json();
+    if (r.ok) SETTINGS = { mobileOtpRequired: !!d.mobileOtpRequired, holidayAbsent: !!d.holidayAbsent };
+  }catch(e){}
+  paintSettings();
+}
+
+function paintSettings(){
+  const m = document.getElementById("swMobile"), h = document.getElementById("swHoliday");
+  if (m){ m.textContent = SETTINGS.mobileOtpRequired ? "ON" : "OFF"; m.classList.toggle("on", SETTINGS.mobileOtpRequired); }
+  if (h){ h.textContent = SETTINGS.holidayAbsent ? "ON" : "OFF"; h.classList.toggle("on", SETTINGS.holidayAbsent); }
+}
+
+async function toggleSetting(key){
+  const next = !SETTINGS[key];
+  SETTINGS[key] = next;
+  paintSettings();
+  msg("setMsg", "Saving...");
+  try{
+    const body = {};
+    body[key] = next;
+    const r = await fetch(API + "/api/admin/setting", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Auth-Token": TOKEN },
+      body: JSON.stringify(body)
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    SETTINGS = { mobileOtpRequired: !!d.mobileOtpRequired, holidayAbsent: !!d.holidayAbsent };
+    paintSettings();
+    msg("setMsg", "Saved.");
+  }catch(e){
+    SETTINGS[key] = !next;
+    paintSettings();
+    msg("setMsg", "Could not save: " + e.message);
+  }
+}
+
 async function loadStats(){
   msg("statMsg", "Loading...");
   const r = await fetch(API + "/api/admin/stats", { headers: { "X-Auth-Token": TOKEN } });
@@ -187,7 +275,8 @@ async function loadStats(){
       : '<span class="chip a">REJECTED</span>';
     return '<div class="row"><div class="l"><div class="nm">' + esc(r.name || r.email) + '</div>' +
       '<div class="em">' + esc(r.citsNo || "—") + " · " + esc(r.institute || "—") + '</div></div>' +
-      '<div class="r">' + chip + '<div style="margin-top:3px">' + esc(fmtDate(r.createdAt)) + '</div></div></div>';
+      '<div class="r">' + chip + '<div style="margin-top:3px">' + esc(fmtDate(r.createdAt)) + '</div>' +
+      '<button type="button" class="del" onclick="removeReg(\'' + esc(r.email) + '\')">Remove</button></div></div>';
   }).join("") : '<div class="row">No registrations yet</div>';
 
   const inst = d.perInstitute || [];
@@ -197,6 +286,7 @@ async function loadStats(){
   ).join("") : '<div class="row">No data</div>';
 
   msg("statMsg", "");
+  loadSettings();
 }
 
 function fmtDate(v){
