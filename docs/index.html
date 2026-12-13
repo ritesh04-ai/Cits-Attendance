@@ -2144,6 +2144,7 @@ function showPortalSummary(d){
 const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
 function renderDash(dash){
+  try { setTimeout(preloadOcr, 1200); } catch(e){}
   const box = $("portalData");
   if (!box) return;
   const t = dash.trainee || {};
@@ -2333,6 +2334,34 @@ function tdParseText(text){
 }
 
 let OCR_WORKER = null;
+
+/* dashboard khulte hi OCR engine background me taiyar karo */
+function preloadOcr(){
+  if (OCR_WORKER || window.__ocrLoading) return;
+  window.__ocrLoading = true;
+  (async function(){
+    try{
+      if (!window.Tesseract){
+        await new Promise(function(res, rej){
+          const sc = document.createElement("script");
+          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
+          sc.onload = res; sc.onerror = rej;
+          document.head.appendChild(sc);
+        });
+      }
+      if (!OCR_WORKER){
+        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
+          tessedit_pageseg_mode: "6",
+          load_system_dawg: "0",
+          load_freq_dawg: "0",
+          preserve_interword_spaces: "1"
+        });
+      }
+    }catch(e){ /* chup-chaap fail */ }
+  })();
+}
+
+
 const SEEN_FILES = new Set();
 
 function tdFile(ev){
@@ -2404,7 +2433,12 @@ function tdFile(ev){
       }
       /* worker ek baar banao, phir hamesha reuse - dusri upload turant */
       if (!OCR_WORKER){
-        OCR_WORKER = await Tesseract.createWorker("eng", 1, { tessedit_pageseg_mode: "6" });
+        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
+          tessedit_pageseg_mode: "6",
+          load_system_dawg: "0",
+          load_freq_dawg: "0",
+          preserve_interword_spaces: "1"
+        });
       }
       const worker = OCR_WORKER;
       for (let i = 0; i < imgFiles.length; i++){
@@ -2412,7 +2446,7 @@ function tdFile(ev){
         tdSetMsg("Padh raha hoon... " + (i + 1) + "/" + imgFiles.length);
         try{
           const img = await loadImage(f);
-          const MAXW = 700;
+          const MAXW = 650;
           let src = img;
           if (img.width > MAXW){
             const k = MAXW / img.width;
