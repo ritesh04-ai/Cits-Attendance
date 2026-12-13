@@ -2580,212 +2580,243 @@ let OCR_WORKER = null;
 let OCR_READY = null;
 let UP_PCT = 0;
 let UP_TIMER = null;
-function startUploadTicker(prefix){
+let UP_STAGE = "Files prepare ho rahi hain";
+
+function startUploadTicker(){
   stopUploadTicker();
-  UP_TIMER = setInterval(function(){ tdSetMsg(prefix + " · " + UP_PCT + "%"); }, 400);
+  UP_TIMER = setInterval(function(){
+    tdSetMsg(UP_STAGE + " · " + Math.max(0, Math.min(100, Number(UP_PCT) || 0)) + "%");
+  }, 400);
 }
 function stopUploadTicker(){
   if (UP_TIMER){ clearInterval(UP_TIMER); UP_TIMER = null; }
 }
-
-
-
-/* dashboard khulte hi OCR engine background me taiyar karo */
-function preloadOcr(){
-  if (OCR_WORKER || OCR_READY) return OCR_READY;
-  OCR_READY = (async function(){
-    try{
-      if (!window.Tesseract){
-        await new Promise(function(res, rej){
-          const sc = document.createElement("script");
-          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-          sc.onload = res; sc.onerror = rej;
-          document.head.appendChild(sc);
-        });
-      }
-      if (!OCR_WORKER){
-        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
-          tessedit_pageseg_mode: "6",
-          load_system_dawg: "0",
-          load_freq_dawg: "0",
-          preserve_interword_spaces: "1",
-          logger: function(m){
-            if (m && m.status === "recognizing text" && typeof m.progress === "number"){
-              UP_PCT = Math.round(m.progress * 100);
-            }
-          }
-        });
-      }
-    }catch(e){ /* chup-chaap fail */ }
-    return OCR_WORKER;
-  })();
+function setOcrStage(stage, pct){
+  UP_STAGE = stage;
+  if (typeof pct === "number") UP_PCT = Math.max(0, Math.min(100, Math.round(pct)));
+  tdSetMsg(UP_STAGE + " · " + UP_PCT + "%");
+}
+function loadTesseractScript(){
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (OCR_READY) return OCR_READY;
+  OCR_READY = new Promise(function(resolve, reject){
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
+    sc.async = true;
+    sc.onload = function(){
+      if (window.Tesseract) resolve(window.Tesseract);
+      else reject(new Error("Tesseract library load hui, lekin OCR engine nahi mila."));
+    };
+    sc.onerror = function(){
+      OCR_READY = null;
+      reject(new Error("Tesseract CDN load nahi hua. Internet connection ya CDN block ho sakta hai."));
+    };
+    document.head.appendChild(sc);
+  });
   return OCR_READY;
 }
-
+async function getOcrWorker(){
+  if (OCR_WORKER) return OCR_WORKER;
+  setOcrStage("OCR engine load ho raha hai (pehli baar thoda samay lag sakta hai)", 0);
+  const T = await loadTesseractScript();
+  setOcrStage("OCR engine taiyar kiya ja raha hai…", 0);
+  try{
+    OCR_WORKER = await T.createWorker("eng", 1, {
+      tessedit_pageseg_mode: "6",
+      load_system_dawg: "0",
+      load_freq_dawg: "0",
+      preserve_interword_spaces: "1",
+      logger: function(m){
+        if (!m) return;
+        if (m.status === "recognizing text" && typeof m.progress === "number"){
+          setOcrStage(UP_STAGE, m.progress * 100);
+        } else if (m.status){
+          const labels = {
+            "loading tesseract core": "OCR core load ho raha hai",
+            "initializing tesseract": "OCR engine initialize ho raha hai",
+            "loading language traineddata": "English language data load ho raha hai",
+            "initializing api": "OCR API taiyar ho rahi hai"
+          };
+          setOcrStage(labels[m.status] || ("OCR: " + m.status), UP_PCT);
+        }
+      }
+    });
+    return OCR_WORKER;
+  }catch(err){
+    OCR_WORKER = null;
+    OCR_READY = null;
+    throw new Error("OCR engine start nahi hua: " + (err && err.message ? err.message : err));
+  }
+}
+function preloadOcr(){
+  if (OCR_WORKER) return Promise.resolve(OCR_WORKER);
+  return getOcrWorker().catch(function(){ return null; });
+}
 
 const SEEN_FILES = new Set();
 
-function tdFile(ev){
-  let files = Array.prototype.slice.call(ev.target.files || []);
+async function tdFile(ev){
+  const input = ev && ev.target;
+  const files = Array.prototype.slice.call((input && input.files) || []);
   if (!files.length) return;
 
-  /* duplicate files skip - naam + size + modified */
-  const before = files.length;
-  files = files.filter(function(f){
-    const fp = f.name + "|" + f.size + "|" + (f.lastModified || 0);
-    if (SEEN_FILES.has(fp)) return false;
-    SEEN_FILES.add(fp);
-    return true;
+  const accepted = [];
+  let skipped = 0;
+  files.forEach(function(f){
+    const key = f.name + "|" + f.size + "|" + (f.lastModified || 0);
+    if (SEEN_FILES.has(key)) skipped++;
+    else accepted.push({file:f, key:key});
   });
-  const skipped = before - files.length;
-  if (!files.length){
-    tdSetMsg("Ye file(s) pehle padh li gayi hain. Nayi file chuno.", "err");
+  if (!accepted.length){
+    tdSetMsg("Ye file pehle successfully read ho chuki hai. Retry ke liye page refresh karein.", "err");
+    if (input) input.value = "";
     return;
   }
-  UP_PCT = 0;
-  startUploadTicker("Uploading...");
-  tdSetMsg("Uploading... 0%" + (skipped ? " (" + skipped + " duplicate skip)" : ""));
 
-  const pdfFiles = files.filter(function(f){ return /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name); });
-  const restFiles = files.filter(function(f){ return pdfFiles.indexOf(f) === -1; });
-  const xlsFiles = restFiles.filter(function(f){ return /\.xlsx?$/i.test(f.name); });
-  const docFiles = restFiles.filter(function(f){ return xlsFiles.indexOf(f) === -1; });
-  const textFiles = docFiles.filter(function(f){ return !/^image\//.test(f.type); });
-  const imgFiles = docFiles.filter(function(f){ return /^image\//.test(f.type); });
+  UP_PCT = 0;
+  UP_STAGE = "Files prepare ho rahi hain";
+  startUploadTicker();
+
+  const pdfFiles = accepted.filter(x => /pdf$/i.test(x.file.type) || /\.pdf$/i.test(x.file.name));
+  const otherFiles = accepted.filter(x => pdfFiles.indexOf(x) === -1);
+  const xlsFiles = otherFiles.filter(x => /\.xlsx?$/i.test(x.file.name));
+  const remaining = otherFiles.filter(x => xlsFiles.indexOf(x) === -1);
+  const imgFiles = remaining.filter(x => /^image\//i.test(x.file.type) || /\.(jpe?g|png|webp|bmp)$/i.test(x.file.name));
+  const textFiles = remaining.filter(x => imgFiles.indexOf(x) === -1);
 
   const allRows = [];
-  let done = 0;
+  const errors = [];
+  const successfulKeys = [];
+  function addRows(text){
+    const parsed = tdParseText(text || "") || [];
+    parsed.forEach(function(r){ allRows.push(r); });
+    return parsed.length;
+  }
 
-  function finish(){
-    /* ek hi date ki rows ek baar */
+  try{
+    for (const item of textFiles){
+      try{
+        setOcrStage("Text/CSV file read ho rahi hai", 0);
+        const content = await new Promise(function(resolve, reject){
+          const fr = new FileReader();
+          fr.onload = function(){ resolve(fr.result || ""); };
+          fr.onerror = function(){ reject(new Error("File read nahi ho paayi.")); };
+          fr.readAsText(item.file);
+        });
+        if (addRows(content) > 0) successfulKeys.push(item.key);
+        else errors.push(item.file.name + ": attendance data nahi mila");
+      }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
+    }
+
+    for (const item of xlsFiles){
+      try{
+        setOcrStage("Excel file read ho rahi hai", 0);
+        const XLSX = await loadSheetJs();
+        const buf = await item.file.arrayBuffer();
+        const wb = XLSX.read(buf, {type:"array"});
+        const sh = wb.Sheets[wb.SheetNames[0]];
+        if (!sh) throw new Error("Excel sheet nahi mili.");
+        if (addRows(XLSX.utils.sheet_to_csv(sh, {blankrows:false})) > 0) successfulKeys.push(item.key);
+        else errors.push(item.file.name + ": attendance data nahi mila");
+      }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
+    }
+
+    if (imgFiles.length){
+      let worker = null;
+      try{ worker = await getOcrWorker(); }
+      catch(e){ imgFiles.forEach(x => errors.push(x.file.name + ": " + (e.message || e))); }
+      if (worker){
+        for (let i = 0; i < imgFiles.length; i++){
+          const item = imgFiles[i];
+          try{
+            setOcrStage("इमेज " + (i+1) + "/" + imgFiles.length + " पढ़ी जा रही है…", 0);
+            const img = await loadImage(item.file);
+            if (!img.width || !img.height) throw new Error("Image dimensions invalid hain.");
+            const maxWidth = 1200;
+            let src = img;
+            if (img.width > maxWidth){
+              const scale = maxWidth / img.width;
+              const canvas = document.createElement("canvas");
+              canvas.width = maxWidth;
+              canvas.height = Math.max(1, Math.round(img.height * scale));
+              const ctx = canvas.getContext("2d");
+              if (!ctx) throw new Error("Browser canvas available nahi hai.");
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              src = canvas;
+            }
+            setOcrStage("इमेज " + (i+1) + "/" + imgFiles.length + " का टेक्स्ट पहचाना जा रहा है…", 0);
+            const result = await worker.recognize(src);
+            if (addRows(result && result.data ? result.data.text : "") > 0) successfulKeys.push(item.key);
+            else errors.push(item.file.name + ": attendance date/data nahi mila; dobara try kar sakte hain");
+          }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
+        }
+      }
+    }
+
+    if (pdfFiles.length){
+      let worker = null, pdfjs = null;
+      try{
+        worker = await getOcrWorker();
+        pdfjs = await loadPdfJs();
+      }catch(e){ pdfFiles.forEach(x => errors.push(x.file.name + ": " + (e.message || e))); }
+      if (worker && pdfjs){
+        for (let i = 0; i < pdfFiles.length; i++){
+          const item = pdfFiles[i];
+          try{
+            setOcrStage("PDF " + (i+1) + "/" + pdfFiles.length + " पढ़ी जा रही है…", 0);
+            const buffer = await item.file.arrayBuffer();
+            const doc = await pdfjs.getDocument({data:buffer}).promise;
+            const pages = Math.min(doc.numPages, 12);
+            let pdfRows = 0;
+            for (let pg = 1; pg <= pages; pg++){
+              setOcrStage("PDF " + (i+1) + "/" + pdfFiles.length + " · page " + pg + "/" + pages, 0);
+              const page = await doc.getPage(pg);
+              const base = page.getViewport({scale:1});
+              const scale = Math.min(2, 1200 / base.width);
+              const viewport = page.getViewport({scale:scale});
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              const ctx = canvas.getContext("2d");
+              if (!ctx) throw new Error("PDF canvas available nahi hai.");
+              await page.render({canvasContext:ctx, viewport:viewport}).promise;
+              const result = await worker.recognize(canvas);
+              pdfRows += addRows(result && result.data ? result.data.text : "");
+            }
+            if (pdfRows > 0) successfulKeys.push(item.key);
+            else errors.push(item.file.name + ": attendance date/data nahi mila; dobara try kar sakte hain");
+          }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
+        }
+      }
+    }
+
+    successfulKeys.forEach(function(key){ SEEN_FILES.add(key); });
     const byDate = {};
     allRows.forEach(function(r){ if (r && r.date) byDate[r.date] = r; });
     const rows = Object.keys(byDate).sort().map(function(d){ return byDate[d]; });
     TD.rows = rows;
+    if (input) input.value = "";
+
     if (!rows.length){
-      tdSetMsg("Koi date nahi mili. Saaf screenshot lo ya CSV/XML use karo.", "err");
+      const detail = errors.length ? " Details: " + errors.join(" | ") : "";
+      tdSetMsg("Koi attendance date/data nahi mila. Saaf screenshot upload karein. " + detail, "err");
       return;
     }
-    stopUploadTicker();
+
+    UP_PCT = 100;
     autoPickMonth(rows);
     showPreview(rows);
-    const sb = $("tdSaveBtn"); if (sb) sb.disabled = false;
-    tdSetMsg(rows.length + " rows found for " + (TD.pickMonth || "this month") + ". Check below, then press Save.", "ok");
+    const saveButton = $("tdSaveBtn");
+    if (saveButton) saveButton.disabled = false;
+    const warning = errors.length ? " Kuch files process nahi hui: " + errors.join(" | ") : "";
+    tdSetMsg(rows.length + " attendance rows mili. Preview check karke Save dabayein." + warning, errors.length ? "err" : "ok");
+  }catch(e){
+    if (input) input.value = "";
+    tdSetMsg("Upload/OCR process fail: " + (e && e.message ? e.message : e) + ". Internet check karke retry karein.", "err");
+  }finally{
+    stopUploadTicker();
   }
-
-  function tick(){ done++; if (done >= files.length) finish(); }
-
-  /* Excel files - SheetJS se CSV me badlo */
-  xlsFiles.forEach(function(f){
-    (async function(){
-      try{
-        const XLSX = await loadSheetJs();
-        const buf = await f.arrayBuffer();
-        const wb = XLSX.read(buf, { type: "array" });
-        const sh = wb.Sheets[wb.SheetNames[0]];
-        const csv = XLSX.utils.sheet_to_csv(sh, { blankrows: false });
-        tdParseText(csv).forEach(function(r){ allRows.push(r); });
-      }catch(e){ /* ek file fail ho to baaki chalein */ }
-      tick();
-    })();
-  });
-
-  /* text files - turant */
-  textFiles.forEach(function(f){
-    const fr = new FileReader();
-    fr.onload = function(){
-      tdParseText(fr.result).forEach(function(r){ allRows.push(r); });
-      tick();
-    };
-    fr.onerror = tick;
-    fr.readAsText(f);
-  });
-
-  if (!imgFiles.length && !pdfFiles.length){ return; }
-
-  (async function(){
-    try{
-      if (!window.Tesseract){
-        await new Promise(function(res, rej){
-          const sc = document.createElement("script");
-          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-          sc.onload = res; sc.onerror = rej;
-          document.head.appendChild(sc);
-        });
-      }
-      /* preload pehle se chal raha ho to usi ko wait karo - dobara load na ho */
-      if (!OCR_WORKER && OCR_READY){
-        try { await OCR_READY; } catch(e){}
-      }
-      if (!OCR_WORKER){
-        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
-          tessedit_pageseg_mode: "6",
-          load_system_dawg: "0",
-          load_freq_dawg: "0",
-          preserve_interword_spaces: "1",
-          logger: function(m){
-            if (m && m.status === "recognizing text" && typeof m.progress === "number"){
-              UP_PCT = Math.round(m.progress * 100);
-            }
-          }
-        });
-      }
-      const worker = OCR_WORKER;
-      UP_PCT = Math.max(UP_PCT, 0);
-      if (pdfFiles.length){
-        const pdfjs = await loadPdfJs();
-        for (let pf = 0; pf < pdfFiles.length; pf++){
-          tdSetMsg("Uploading... PDF " + (pf + 1) + "/" + pdfFiles.length + " · " + UP_PCT + "%");
-          try{
-            const buf = await pdfFiles[pf].arrayBuffer();
-            const doc = await pdfjs.getDocument({ data: buf }).promise;
-            const pages = Math.min(doc.numPages, 12);
-            for (let pg = 1; pg <= pages; pg++){
-              const page = await doc.getPage(pg);
-              const base = page.getViewport({ scale: 1 });
-              const sc2 = Math.min(2, 1200 / base.width);
-              const vp = page.getViewport({ scale: sc2 });
-              const cv = document.createElement("canvas");
-              cv.width = vp.width; cv.height = vp.height;
-              await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
-              const res = await worker.recognize(cv);
-              tdParseText(res.data.text || "").forEach(function(r){ allRows.push(r); });
-            }
-          }catch(e){ /* ek pdf fail ho to baaki chalein */ }
-          tick();
-        }
-      }
-
-      for (let i = 0; i < imgFiles.length; i++){
-        const f = imgFiles[i];
-        tdSetMsg("Uploading... " + (i + 1) + "/" + imgFiles.length + " · " + UP_PCT + "%");
-        try{
-          const img = await loadImage(f);
-          const MAXW = 650;
-          let src = img;
-          if (img.width > MAXW){
-            const k = MAXW / img.width;
-            const cv = document.createElement("canvas");
-            cv.width = MAXW;
-            cv.height = Math.round(img.height * k);
-            cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-            src = cv;
-          }
-          const res = await worker.recognize(src);
-          tdParseText(res.data.text || "").forEach(function(r){ allRows.push(r); });
-        }catch(e){ /* ek file fail ho to baaki chalti rahein */ }
-        tick();
-      }
-      /* worker reuse ke liye chhod do */
-    }catch(e){
-      tdSetMsg("OCR fail: " + (e.message || e) + " — CSV/XML try karo.", "err");
-      imgFiles.forEach(function(){ tick(); });
-    }
-  })();
 }
-
-
-
 let SHEETJS_READY = null;
 async function loadSheetJs(){
   if (window.XLSX) return window.XLSX;
