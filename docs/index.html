@@ -2254,7 +2254,7 @@ async function openInfo(key){
         list.map(function(h){
           const dt = new Date(h.date + "T00:00:00");
           const txt = dt.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-          return "<li><b>" + h.name + "</b> - " + txt + "</li>";
+          return "<li><b>" + esc(h.name) + "</b> - " + esc(txt) + "</li>";
         }).join("") + "</ul>";
     }catch(e){
       b.innerHTML = "<p>Could not load holidays. Check your connection.</p>";
