@@ -154,9 +154,9 @@
   .hol:last-child{border-bottom:0}
   .hol .d{width:52px;height:52px;border-radius:12px;background:#F3F7FB;display:flex;flex-direction:column;
           align-items:center;justify-content:center;font-weight:800;color:var(--navy-2);line-height:1.05;flex:0 0 auto}
-  .hol .d span{font-size:9.5px;font-weight:700;letter-spacing:.6px;color:var(--muted);text-transform:uppercase}
-  .hol .nm{font-weight:600}
-  .hol .sub{color:var(--muted);font-size:12.5px}
+  .hol .d span{font-size:9.5px;font-weight:700;letter-spacing:.6px;color:#0F4C81;text-transform:uppercase}
+  .hol .nm{font-weight:700;color:#000000}
+  .hol .sub{color:#000000;font-size:12.5px;opacity:.75}
   .empty{padding:28px 0;text-align:center;color:var(--muted);font-size:14px}
 
   /* portal */
@@ -1334,7 +1334,7 @@ function renderHolidays(list, box){
     box.innerHTML = '<div class="empty">No upcoming holidays.</div>';
     return;
   }
-  box.innerHTML = list.slice(0, 6).map(h => {
+  box.innerHTML = list.slice(0, 1).map(h => {
     const dt = new Date(h.date + 'T00:00:00');
     const day = dt.toLocaleDateString('en-GB', { day: '2-digit' });
     const mon = dt.toLocaleDateString('en-GB', { month: 'short' });
@@ -2240,7 +2240,7 @@ function renderDash(dash){
       '<div class="td-leave-note">You can take <b>' + (st.safeLeaves || 0) + ' more days</b> off and still keep 80% attendance.</div>' +
     "</div>" +
     '<div class="td-upload">' +
-      '<label class="td-file">Choose screenshot / XML<input type="file" accept="image/*,.xml,.csv,.txt" onchange="tdFile(event)"></label>' +
+      '<label class="td-file">Choose screenshot / XML<input type="file" accept="image/*,.xml,.csv,.txt" multiple onchange="tdFile(event)"></label>' +
       '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save</button>' +
       '<button class="td-del" onclick="tdDeleteMonth()">Delete</button>' +
     "</div>" +
@@ -2351,70 +2351,121 @@ function tdParseText(text){
   return out;
 }
 
-function tdFile(ev){
-  const f = ev.target.files && ev.target.files[0];
-  if (!f) return;
-  const isImg = /^image\//.test(f.type);
-  tdSetMsg(isImg ? "Uploading screenshot..." : "Reading file...");
+let OCR_WORKER = null;
+const SEEN_FILES = new Set();
 
-  if (!isImg){
-    const fr = new FileReader();
-    fr.onload = function(){
-      const rows = tdParseText(fr.result);
-      TD.rows = rows;
-      if (rows.length){
-        tdSetMsg(rows.length + " rows found — uploading...");
-        tdSave();
-      } else {
-        tdSetMsg("Is file me date nahi mili. CSV/XML me date column hona chahiye.", "err");
-      }
-    };
-    fr.readAsText(f);
+function tdFile(ev){
+  let files = Array.prototype.slice.call(ev.target.files || []);
+  if (!files.length) return;
+
+  /* duplicate files skip - naam + size + modified */
+  const before = files.length;
+  files = files.filter(function(f){
+    const fp = f.name + "|" + f.size + "|" + (f.lastModified || 0);
+    if (SEEN_FILES.has(fp)) return false;
+    SEEN_FILES.add(fp);
+    return true;
+  });
+  const skipped = before - files.length;
+  if (!files.length){
+    tdSetMsg("Ye file(s) pehle padh li gayi hain. Nayi file chuno.", "err");
     return;
   }
+  tdSetMsg((files.length > 1 ? (files.length + " files padh raha hoon...") : "Screenshot padh raha hoon...") +
+           (skipped ? " (" + skipped + " duplicate skip)" : ""));
 
-  const fr = new FileReader();
-  fr.onload = function(){
-    const img = new Image();
-    img.onload = async function(){
-      try{
-        if (!window.Tesseract){
-          await new Promise(function(res, rej){
-            const sc = document.createElement("script");
-            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-            sc.onload = res; sc.onerror = rej;
-            document.head.appendChild(sc);
-          });
-        }
-        /* speed: image chhoti karo (max 1000px) - OCR 3-4x fast */
-        const MAXW = 900;
-        let src = img;
-        if (img.width > MAXW){
-          const sc = MAXW / img.width;
-          const cv = document.createElement("canvas");
-          cv.width = MAXW;
-          cv.height = Math.round(img.height * sc);
-          const cx = cv.getContext("2d");
-          cx.drawImage(img, 0, 0, cv.width, cv.height);
-          src = cv;
-        }
-        tdSetMsg("Uploading screenshot...");
-        const res = await Tesseract.recognize(src, "eng", { tessedit_pageseg_mode: "6" });
-        const rows = tdParseText(res.data.text || "");
-        TD.rows = rows;
-        if (rows.length){
-          tdSetMsg(rows.length + " rows found — uploading...");
-          tdSave();
-        } else {
-          tdSetMsg("Screenshot me date nahi mili. Saaf screenshot lo ya CSV/XML use karo.", "err");
-        }
-      }catch(e){
-        tdSetMsg("OCR fail: " + (e.message || e) + " — CSV/XML try karo.", "err");
-      }
+  const textFiles = files.filter(function(f){ return !/^image\//.test(f.type); });
+  const imgFiles = files.filter(function(f){ return /^image\//.test(f.type); });
+
+  const allRows = [];
+  let done = 0;
+
+  function finish(){
+    /* ek hi date ki rows ek baar */
+    const byDate = {};
+    allRows.forEach(function(r){ if (r && r.date) byDate[r.date] = r; });
+    const rows = Object.keys(byDate).sort().map(function(d){ return byDate[d]; });
+    TD.rows = rows;
+    if (!rows.length){
+      tdSetMsg("Koi date nahi mili. Saaf screenshot lo ya CSV/XML use karo.", "err");
+      return;
+    }
+    autoPickMonth(rows);
+    showPreview(rows);
+    const sb = $("tdSaveBtn"); if (sb) sb.disabled = false;
+    tdSetMsg(rows.length + " rows found for " + (TD.pickMonth || "this month") + ". Check below, then press Save.", "ok");
+  }
+
+  function tick(){ done++; if (done >= files.length) finish(); }
+
+  /* text files - turant */
+  textFiles.forEach(function(f){
+    const fr = new FileReader();
+    fr.onload = function(){
+      tdParseText(fr.result).forEach(function(r){ allRows.push(r); });
+      tick();
     };
-    img.src = fr.result;
-  };
-  fr.readAsDataURL(f);
+    fr.onerror = tick;
+    fr.readAsText(f);
+  });
+
+  if (!imgFiles.length){ return; }
+
+  (async function(){
+    try{
+      if (!window.Tesseract){
+        await new Promise(function(res, rej){
+          const sc = document.createElement("script");
+          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
+          sc.onload = res; sc.onerror = rej;
+          document.head.appendChild(sc);
+        });
+      }
+      /* worker ek baar banao, phir hamesha reuse - dusri upload turant */
+      if (!OCR_WORKER){
+        OCR_WORKER = await Tesseract.createWorker("eng", 1, { tessedit_pageseg_mode: "6" });
+      }
+      const worker = OCR_WORKER;
+      for (let i = 0; i < imgFiles.length; i++){
+        const f = imgFiles[i];
+        tdSetMsg("Padh raha hoon... " + (i + 1) + "/" + imgFiles.length);
+        try{
+          const img = await loadImage(f);
+          const MAXW = 700;
+          let src = img;
+          if (img.width > MAXW){
+            const k = MAXW / img.width;
+            const cv = document.createElement("canvas");
+            cv.width = MAXW;
+            cv.height = Math.round(img.height * k);
+            cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+            src = cv;
+          }
+          const res = await worker.recognize(src);
+          tdParseText(res.data.text || "").forEach(function(r){ allRows.push(r); });
+        }catch(e){ /* ek file fail ho to baaki chalti rahein */ }
+        tick();
+      }
+      /* worker reuse ke liye chhod do */
+    }catch(e){
+      tdSetMsg("OCR fail: " + (e.message || e) + " — CSV/XML try karo.", "err");
+      imgFiles.forEach(function(){ tick(); });
+    }
+  })();
+}
+
+function loadImage(file){
+  return new Promise(function(res, rej){
+    const fr = new FileReader();
+    fr.onload = function(){
+      const img = new Image();
+      img.onload = function(){ res(img); };
+      img.onerror = rej;
+      img.src = fr.result;
+    };
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
 }
 
 async function tdDeleteMonth(){
