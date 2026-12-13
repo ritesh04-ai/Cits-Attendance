@@ -362,6 +362,21 @@ async function assertApproved(env, email) {
 }
 
 /* admin setting: holiday ko absent ginna hai ya nahi */
+async function getMobileOtpMode(env) {
+  try {
+    const r = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("setting:mobile_otp").first();
+    return r && String(r.value) === "1";
+  } catch (e) { return false; }
+}
+
+async function setMobileOtpMode(env, on) {
+  try {
+    await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind("setting:mobile_otp", on ? "1" : "0").run();
+    return true;
+  } catch (e) { return false; }
+}
+
 async function getHolidayMode(env) {
   try {
     const r = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("setting:holiday_absent").first();
@@ -879,9 +894,16 @@ async function handle(request, env) {
 
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
 
+  if (method === "GET" && p === "/api/config") {
+    return json({
+      mobileOtpRequired: await getMobileOtpMode(env),
+      session: (await getActiveSession(env)).code || ""
+    });
+  }
+
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-18-history", ok: true });
+    return json({ version: "2026-12-18-otptoggle", ok: true });
   }
 
   const body = async () => {
@@ -924,10 +946,14 @@ async function handle(request, env) {
       return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
     }
 
-    try {
-      await verifyMobileToken(env, String(b.idToken || ""), mobile);
-    } catch (e) {
-      return json({ error: e.message }, 400);
+    /* mobile OTP optional - email OTP se registration chalta rahe (free) */
+    const idTok = String(b.idToken || "");
+    if (idTok) {
+      try {
+        await verifyMobileToken(env, idTok, mobile);
+      } catch (e) {
+        return json({ error: e.message }, 400);
+      }
     }
 
     const dupEmail = await env.DB.prepare("SELECT email FROM registrations WHERE email = ?").bind(email).first();
@@ -1492,7 +1518,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-18-history",
+      version: "2026-12-18-otptoggle",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1547,14 +1573,27 @@ async function handle(request, env) {
   }
 
   if (method === "GET" && p === "/api/admin/setting") {
-    return json({ holidayAbsent: await getHolidayMode(env) });
+    return json({
+      holidayAbsent: await getHolidayMode(env),
+      mobileOtpRequired: await getMobileOtpMode(env)
+    });
   }
 
   if (method === "POST" && p === "/api/admin/setting") {
     const b = await body();
-    const on = b.holidayAbsent === true || b.holidayAbsent === "true" || b.holidayAbsent === 1;
-    const ok = await setHolidayMode(env, on);
-    return json({ ok: ok, holidayAbsent: on });
+    if (b.holidayAbsent !== undefined) {
+      const on = b.holidayAbsent === true || b.holidayAbsent === "true" || b.holidayAbsent === 1;
+      await setHolidayMode(env, on);
+    }
+    if (b.mobileOtpRequired !== undefined) {
+      const mo = b.mobileOtpRequired === true || b.mobileOtpRequired === "true" || b.mobileOtpRequired === 1;
+      await setMobileOtpMode(env, mo);
+    }
+    return json({
+      ok: true,
+      holidayAbsent: await getHolidayMode(env),
+      mobileOtpRequired: await getMobileOtpMode(env)
+    });
   }
 
   if (method === "GET" && p === "/api/admin/stats") {
