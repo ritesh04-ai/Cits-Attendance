@@ -775,7 +775,11 @@
   @media(max-width:820px){
     .border-shell{max-width:520px}
     .auth-card{height:calc(100vh - 130px);min-height:600px;max-height:820px}
-    .form-box.login,.form-box.register{padding-top:176px !important}
+    .form-box.login,.form-box.register{
+      top:180px !important;height:calc(100% - 180px) !important;
+      padding-top:18px !important;justify-content:flex-start !important;
+      overflow-y:auto !important;
+    }
 
     /* navy curved banner - desktop jaisa look */
     .curved-shape{
