@@ -446,11 +446,13 @@
   .reg-scroll::-webkit-scrollbar{width:6px}
   .reg-scroll::-webkit-scrollbar-thumb{background:rgba(15,76,129,.25);border-radius:99px}
   .rg-mini{font-size:12px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:#0F4C81;margin:18px 0 3px}
-  .sel-label{
-    position:absolute;top:-1px;left:0;font-size:13px;font-weight:600;color:var(--muted);
-    letter-spacing:.1px;pointer-events:none;
+  .input-box label.sel-label{
+    position:static !important;display:block !important;transform:none !important;
+    top:auto !important;left:auto !important;font-size:12.5px;font-weight:700;
+    color:var(--muted);letter-spacing:.2px;margin-bottom:2px;pointer-events:none;
   }
-  .input-box select{padding-top:16px !important}
+  .input-box select{padding-top:0 !important;padding-bottom:10px}
+  .input-box:has(.sel-label){height:auto;min-height:56px;padding-top:4px}
   .rg-two{display:grid;grid-template-columns:1fr;gap:0}
   .auth-card select{
     width:100%;height:100%;background:transparent;border:none;outline:none;
@@ -774,7 +776,7 @@
   @media(max-width:820px){
     .border-shell{max-width:520px}
     .auth-card{height:calc(100vh - 130px);min-height:600px;max-height:820px}
-    .form-box.login,.form-box.register{padding-top:148px !important}
+    .form-box.login,.form-box.register{padding-top:176px !important}
 
     /* navy curved banner - desktop jaisa look */
     .curved-shape{
@@ -930,7 +932,7 @@
                 </div>
                 <button class="btn-soft" onclick="fpSendOtp()">Send OTP to mobile</button>
                 <div style="text-align:center;margin-top:10px">
-                  <button type="button" class="linkbtn" onclick="fpMode('email')">Forgot password? Use email instead</button>
+                  <button type="button" class="linkbtn" onclick="fpMode('email')" style="display:none">Use email instead</button>
                 </div>
               </div>
               <div id="fpEmailWrap" class="hide">
@@ -940,7 +942,7 @@
                 </div>
                 <button class="btn-soft" onclick="fpSendEmailOtp()">Send OTP to email</button>
                 <div style="text-align:center;margin-top:10px">
-                  <button type="button" class="linkbtn" onclick="fpMode('mobile')">Use mobile instead</button>
+                  <button type="button" class="linkbtn" onclick="fpMode('mobile')" style="display:none">Use mobile instead</button>
                 </div>
               </div>
               <div id="fpOtpBox" class="hide" style="margin-top:8px">
@@ -2095,6 +2097,9 @@ function togglePwMode(){
 function toggleForgot(){
   $("forgotBox").classList.toggle("hide");
   $("fpMsg").textContent = "";
+  try{
+    if (!$("forgotBox").classList.contains("hide")) fpMode("email");
+  }catch(e){}
 }
 
 async function passwordLogin(){
@@ -2399,7 +2404,7 @@ function renderDash(dash){
     "</div>" +
     '<div class="td-table"><table class="td-sheet">' +
       "<thead><tr>" +
-        "<th>#</th><th>Date</th><th>Loc In</th><th>Loc Out</th>" +
+        "<th>#</th><th>Date</th><th>Log In</th><th>Log Out</th>" +
         "<th>In</th><th>Out</th><th>Stay</th><th>Status</th>" +
       "</tr></thead>" +
       "<tbody>" + (rows || '<tr><td colspan="8">Koi record nahi</td></tr>') + "</tbody>" +
@@ -2556,8 +2561,9 @@ function tdFile(ev){
     tdSetMsg("Ye file(s) pehle padh li gayi hain. Nayi file chuno.", "err");
     return;
   }
-  tdSetMsg("Uploading... " + files.length + " file" + (files.length > 1 ? "s" : "") +
-           (skipped ? " (" + skipped + " duplicate skip)" : ""));
+  UP_PCT = 0;
+  startUploadTicker("Uploading...");
+  tdSetMsg("Uploading... 0%" + (skipped ? " (" + skipped + " duplicate skip)" : ""));
 
   const pdfFiles = files.filter(function(f){ return /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name); });
   const restFiles = files.filter(function(f){ return pdfFiles.indexOf(f) === -1; });
@@ -2619,8 +2625,7 @@ function tdFile(ev){
         });
       }
       const worker = OCR_WORKER;
-      UP_PCT = 0;
-      startUploadTicker("Uploading...");
+      UP_PCT = Math.max(UP_PCT, 0);
       if (pdfFiles.length){
         const pdfjs = await loadPdfJs();
         for (let pf = 0; pf < pdfFiles.length; pf++){
