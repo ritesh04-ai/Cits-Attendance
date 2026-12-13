@@ -850,11 +850,26 @@
 
             <div id="forgotBox" class="hide" style="margin-top:12px;text-align:left">
               <div class="rg-mini" style="margin-top:0">Reset password</div>
-              <div class="input-box">
-                <input id="fpMobile" type="tel" inputmode="numeric" placeholder=" ">
-                <label for="fpMobile">Registered mobile number</label>
+              <div id="fpMobileWrap">
+                <div class="input-box">
+                  <input id="fpMobile" type="tel" inputmode="numeric" placeholder=" ">
+                  <label for="fpMobile">Registered mobile number</label>
+                </div>
+                <button class="btn-soft" onclick="fpSendOtp()">Send OTP to mobile</button>
+                <div style="text-align:center;margin-top:10px">
+                  <button type="button" class="linkbtn" onclick="fpMode('email')">Forgot password? Use email instead</button>
+                </div>
               </div>
-              <button class="btn-soft" onclick="fpSendOtp()">Send OTP to mobile</button>
+              <div id="fpEmailWrap" class="hide">
+                <div class="input-box">
+                  <input id="fpEmail" type="email" autocomplete="email" placeholder=" ">
+                  <label for="fpEmail">Registered email address</label>
+                </div>
+                <button class="btn-soft" onclick="fpSendEmailOtp()">Send OTP to email</button>
+                <div style="text-align:center;margin-top:10px">
+                  <button type="button" class="linkbtn" onclick="fpMode('mobile')">Use mobile instead</button>
+                </div>
+              </div>
               <div id="fpOtpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-fpOtp">
                   <div class="otp-title">Enter the code</div>
@@ -2484,6 +2499,38 @@ async function tdSave(){
 
 let fpConfirm = null, fpRecaptcha = null, fpToken = null;
 
+let FP_MODE = "mobile", FP_EMAIL = "", FP_OTP = "";
+
+function fpMode(m){
+  FP_MODE = m;
+  const mw = $("fpMobileWrap"), ew = $("fpEmailWrap");
+  if (mw) mw.classList.toggle("hide", m !== "mobile");
+  if (ew) ew.classList.toggle("hide", m !== "email");
+  const ob = $("fpOtpBox"); if (ob) ob.classList.add("hide");
+  const nb = $("fpNewBox"); if (nb) nb.classList.add("hide");
+  const msg = $("fpMsg"); if (msg) msg.textContent = "";
+}
+
+async function fpSendEmailOtp(){
+  const email = ($("fpEmail").value || "").trim().toLowerCase();
+  const msg = $("fpMsg");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){
+    msg.textContent = "Enter a valid email address"; return;
+  }
+  msg.textContent = "Sending OTP...";
+  try{
+    const r = await fetch(CONFIG.server + "/api/password-reset/email-otp", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    FP_EMAIL = email;
+    msg.textContent = d.message || "If this email is registered, an OTP has been sent.";
+    $("fpOtpBox").classList.remove("hide");
+  }catch(e){ msg.textContent = "Could not send OTP: " + e.message; }
+}
+
 async function fpSendOtp(){
   const msg = $('fpMsg');
   const mobile = ($('fpMobile').value || '').replace(/[^0-9]/g, '').slice(-10);
@@ -2507,6 +2554,13 @@ async function fpVerifyOtp(){
   const msg = $('fpMsg');
   const code = ($('fpOtp').value || '').replace(/[^0-9]/g, '');
   if (code.length !== 6){ msg.textContent = 'Enter the 6 digit OTP.'; return; }
+  if (FP_MODE === "email"){
+    FP_OTP = code;
+    $("fpNewBox").classList.remove("hide");
+    $("fpOtpBox").classList.add("hide");
+    msg.textContent = "Now set your new password below.";
+    return;
+  }
   msg.textContent = 'Verifying...';
   try{
     const FB = await waitForFB();
@@ -2526,6 +2580,24 @@ async function fpReset(){
   const msg = $("fpMsg");
   const mobile = $("fpMobile").value.replace(/[^0-9]/g, "").slice(-10);
   const pass = $("fpNew").value, pass2 = $("fpNew2").value;
+  if (FP_MODE === "email"){
+    if (!FP_EMAIL || !FP_OTP){ msg.textContent = "Verify the email OTP first."; return; }
+    if (!pwValid(pass)){ msg.textContent = "Password needs 8+ characters with a capital, a small letter, a number and a symbol."; return; }
+    if (pass !== pass2){ msg.textContent = "The two passwords do not match."; return; }
+    msg.textContent = "Updating password...";
+    try{
+      const r = await fetch(CONFIG.server + "/api/password-reset/email-verify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: FP_EMAIL, otp: FP_OTP, password: pass })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+      msg.textContent = "Password updated. You can sign in now.";
+      FP_OTP = "";
+      $("fpNewBox").classList.add("hide");
+    }catch(e){ msg.textContent = "Reset failed: " + e.message; }
+    return;
+  }
   if (!fpToken){ msg.textContent = "Verify your mobile number first."; return; }
   if (!pwValid(pass)){ msg.textContent = "Password needs 8+ characters with a capital, a small letter, a number and a symbol."; return; }
   if (pass !== pass2){ msg.textContent = "The two passwords do not match."; return; }
