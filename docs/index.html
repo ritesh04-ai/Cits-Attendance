@@ -2619,13 +2619,12 @@ async function getOcrWorker(){
   if (OCR_WORKER) return OCR_WORKER;
   setOcrStage("OCR engine load ho raha hai (pehli baar thoda samay lag sakta hai)", 0);
   const T = await loadTesseractScript();
-  setOcrStage("OCR engine taiyar kiya ja raha hai…", 0);
+  setOcrStage("OCR Worker start ho raha hai…", 0);
   try{
     OCR_WORKER = await T.createWorker("eng", 1, {
-      tessedit_pageseg_mode: "6",
-      load_system_dawg: "0",
-      load_freq_dawg: "0",
-      preserve_interword_spaces: "1",
+      workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/worker.min.js",
+      workerBlobURL: false,
+      cacheMethod: "write",
       logger: function(m){
         if (!m) return;
         if (m.status === "recognizing text" && typeof m.progress === "number"){
@@ -2634,18 +2633,26 @@ async function getOcrWorker(){
           const labels = {
             "loading tesseract core": "OCR core load ho raha hai",
             "initializing tesseract": "OCR engine initialize ho raha hai",
-            "loading language traineddata": "English language data load ho raha hai",
+            "loading language traineddata": "English language data download ho raha hai",
             "initializing api": "OCR API taiyar ho rahi hai"
           };
           setOcrStage(labels[m.status] || ("OCR: " + m.status), UP_PCT);
         }
+      },
+      errorHandler: function(err){
+        console.error("Tesseract worker error:", err);
       }
+    }, {
+      tessedit_pageseg_mode: "6",
+      load_system_dawg: "0",
+      load_freq_dawg: "0",
+      preserve_interword_spaces: "1"
     });
     return OCR_WORKER;
   }catch(err){
     OCR_WORKER = null;
     OCR_READY = null;
-    throw new Error("OCR engine start nahi hua: " + (err && err.message ? err.message : err));
+    throw new Error("OCR Worker start nahi hua: " + (err && err.message ? err.message : err));
   }
 }
 function preloadOcr(){
