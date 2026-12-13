@@ -212,7 +212,28 @@ function hexToBytes(hex) {
   return out;
 }
 
-const PBKDF2_ITER = 10000;
+const PBKDF2_ITER = 210000;   /* 2026 baseline for PBKDF2-SHA256 */
+const PBKDF2_ITER_OLD = 10000; /* purane hashes ke liye */
+
+/* cryptographically secure 6-digit OTP */
+function makeOtp() {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(100000 + (buf[0] % 900000));
+}
+
+/* OTP database me hash ke roop me - plaintext nahi */
+async function otpHash(env, email, otp) {
+  const pepper = String(env.SESSION_SECRET || env.APP_TOKEN || "cits");
+  return sha256Hex(String(email).toLowerCase() + "|" + String(otp) + "|" + pepper);
+}
+
+async function otpMatches(env, email, stored, given) {
+  const want = await otpHash(env, email, given);
+  if (safeEqual(String(stored), want)) return true;
+  /* purana plaintext OTP (rollout ke dauraan) */
+  return safeEqual(String(stored), String(given));
+}
 
 async function pbkdf2Hex(password, saltHex, iterations) {
   const enc = new TextEncoder();
@@ -301,6 +322,12 @@ async function firebaseLookup(env, idToken) {
   if (payload.iss !== "https://securetoken.google.com/" + projectId) throw new Error("Invalid token issuer");
   const now = Math.floor(Date.now() / 1000);
   if (!payload.exp || payload.exp < now) throw new Error("Sign-in token expired. Please try again.");
+  /* standard claim checks */
+  const skew = 300; /* 5 min clock skew */
+  if (payload.iat && Number(payload.iat) > now + skew) throw new Error("Token issued in the future");
+  if (payload.nbf && Number(payload.nbf) > now + skew) throw new Error("Token is not valid yet");
+  if (payload.auth_time && Number(payload.auth_time) > now + skew) throw new Error("Invalid auth_time in token");
+  if (payload.exp && Number(payload.exp) - now > 3600 + skew) throw new Error("Token lifetime is too long");
   if (!payload.sub && !payload.user_id) throw new Error("Invalid token subject");
 
   const keys = await googleKeys();
@@ -920,7 +947,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-19-stats", ok: true });
+    return json({ version: "2026-12-20-sechardening", ok: true });
   }
 
   const body = async () => {
@@ -978,14 +1005,14 @@ async function handle(request, env) {
     const dupMobile = await env.DB.prepare("SELECT email FROM registrations WHERE mobile = ?").bind(mobile).first();
     if (dupMobile) return json({ error: "This mobile number is already registered" }, 409);
 
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const otp = makeOtp();
     /* password plain me nahi - hash karke rakho */
     const pSalt = randomHex(16);
     const pHash = await makePasswordHash(password, pSalt);
     const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity, passHash: pHash, passSalt: pSalt });
     await env.DB.prepare(
       "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
-    ).bind(email, otp, Date.now() + 10 * 60 * 1000, payload).run();
+    ).bind(email, await otpHash(env, email, otp), Date.now() + 10 * 60 * 1000, payload).run();
 
     try {
       await sendMail(env, email, "CITS Attendance - email verification OTP",
@@ -1007,7 +1034,7 @@ async function handle(request, env) {
       await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
       return json({ error: "OTP expired. Send it again." }, 400);
     }
-    if (String(row.otp) !== otp) {
+    if (!(await otpMatches(env, email, row.otp, otp))) {
       const key = "otptry:" + email;
       const st = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind(key).first();
       let tries = 0;
@@ -1246,7 +1273,7 @@ async function handle(request, env) {
     if (!row) {
       return json({ ok: true, message: "If this email is registered, an OTP has been sent." });
     }
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const otp = makeOtp();
     await env.DB.prepare(
       "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
     ).bind("reset:" + email, otp, Date.now() + 10 * 60 * 1000, "{}").run();
@@ -1278,7 +1305,7 @@ async function handle(request, env) {
       await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
       return json({ error: "OTP expired. Request a new one." }, 400);
     }
-    if (!safeEqual(String(row.otp), otp)) {
+    if (!(await otpMatches(env, email, row.otp, otp))) {
       const tkey = "rsttry:" + email;
       const st = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind(tkey).first();
       let tries = 0;
@@ -1370,6 +1397,8 @@ async function handle(request, env) {
     const b = await body();
     let guser;
     try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
+    const histBlock = await assertApproved(env, guser.email);
+    if (histBlock) return json({ error: histBlock }, 403);
     await ensureSessionTables(env);
     const r = await env.DB.prepare(
       "SELECT session, date, in_time, out_time, status FROM archive_attendance WHERE lower(email) = ? ORDER BY date DESC LIMIT 2000"
@@ -1535,7 +1564,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-19-stats",
+      version: "2026-12-20-sechardening",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1614,6 +1643,9 @@ async function handle(request, env) {
   }
 
   if (method === "GET" && p === "/api/admin/stats") {
+    if (await tooMany(env, "admin-stats:" + ip, 60, 60 * 1000)) {
+      return json({ error: "Too many requests. Slow down." }, 429);
+    }
     const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations").first();
     const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations WHERE status = 'pending'").first();
     const approved = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations WHERE status = 'approved'").first();
@@ -1694,6 +1726,9 @@ async function handle(request, env) {
   }
 
   if (method === "GET" && p === "/api/admin/deleted") {
+    if (await tooMany(env, "admin-del:" + ip, 30, 60 * 1000)) {
+      return json({ error: "Too many requests. Slow down." }, 429);
+    }
     await ensureSessionTables(env);
     const r = await env.DB.prepare("SELECT email, name, cits_no, institute, deleted_at FROM deleted_registrations ORDER BY deleted_at DESC LIMIT 200").all();
     return json({ deleted: r.results || [] });
