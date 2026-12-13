@@ -243,12 +243,24 @@ async function checkPassword(password, saltHex, stored) {
 
 /* simple rate limit - per IP, per isolate */
 const RL = new Map();
-function tooMany(key, max, windowMs) {
+async function tooMany(env, key, max, windowMs) {
   const now = Date.now();
-  const arr = (RL.get(key) || []).filter((t) => now - t < windowMs);
-  arr.push(now);
-  RL.set(key, arr);
-  return arr.length > max;
+  try {
+    const row = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("rl:" + key).first();
+    let arr = [];
+    try { arr = row && row.value ? JSON.parse(row.value) : []; } catch (e) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+    arr = arr.filter((t) => now - t < windowMs);
+    arr.push(now);
+    const keep = arr.slice(-(max + 5));
+    await env.DB.prepare(
+      "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind("rl:" + key, JSON.stringify(keep)).run();
+    return arr.length > max;
+  } catch (e) {
+    /* DB fail ho to block na karo */
+    return false;
+  }
 }
 
 function b64urlToBytes(str) {
@@ -337,11 +349,55 @@ async function hmacHex(secret, msg) {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/* reject/delete kiya user andar na rahe */
+async function assertApproved(env, email) {
+  try {
+    const r = await env.DB.prepare("SELECT status FROM registrations WHERE email = ?").bind(String(email).toLowerCase()).first();
+    if (!r) return null;                 /* purana record - registration row nahi hai to chhod do */
+    const st = String(r.status || "").toLowerCase();
+    if (st === "approved") return null;
+    return "Your registration is " + (st || "not approved") + ". Contact the admin.";
+  } catch (e) { return null; }
+}
+
+/* admin setting: holiday ko absent ginna hai ya nahi */
+async function getHolidayMode(env) {
+  try {
+    const r = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("setting:holiday_absent").first();
+    return r && String(r.value) === "1";
+  } catch (e) { return false; }
+}
+
+async function setHolidayMode(env, on) {
+  try {
+    await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind("setting:holiday_absent", on ? "1" : "0").run();
+    return true;
+  } catch (e) { return false; }
+}
+
+async function sessionVersion(env, email) {
+  try {
+    const r = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("sv:" + String(email).toLowerCase()).first();
+    return r && r.value ? String(r.value) : "0";
+  } catch (e) { return "0"; }
+}
+
+async function bumpSessionVersion(env, email) {
+  try {
+    const cur = Number(await sessionVersion(env, email)) || 0;
+    await env.DB.prepare(
+      "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    ).bind("sv:" + String(email).toLowerCase(), String(cur + 1)).run();
+  } catch (e) {}
+}
+
 async function makeSession(env, email) {
   const exp = Date.now() + 7 * 24 * 3600 * 1000;
-  const body = String(email).toLowerCase() + "|" + exp;
-  const secret = String(env.APP_TOKEN || "");
-  if (!secret) throw new Error("Server APP_TOKEN is not configured");
+  const sv = await sessionVersion(env, email);
+  const body = String(email).toLowerCase() + "|" + exp + "|" + sv;
+  const secret = String(env.SESSION_SECRET || env.APP_TOKEN || "");
+  if (!secret) throw new Error("Server SESSION_SECRET is not configured");
   const sig = (await hmacHex(secret, body)).slice(0, 32);
   return btoa(body).replace(/=+$/, "") + "." + sig;
 }
@@ -351,11 +407,15 @@ async function readSession(env, token) {
     const parts = String(token || "").split(".");
     if (parts.length !== 2) return null;
     const body = atob(parts[0]);
-    const idx = body.lastIndexOf("|");
-    const email = body.slice(0, idx);
-    const exp = Number(body.slice(idx + 1));
+    const segs = body.split("|");
+    if (segs.length < 2) return null;
+    const email = segs[0];
+    const exp = Number(segs[1]);
+    const sv = segs.length > 2 ? String(segs[2]) : "0";
     if (!email || !exp || exp < Date.now()) return null;
-    const secret = String(env.APP_TOKEN || "");
+    const curSv = await sessionVersion(env, email);
+    if (sv !== curSv) return null;   /* password badla - purana session band */
+    const secret = String(env.SESSION_SECRET || env.APP_TOKEN || "");
     if (!secret) return null;
     const want = (await hmacHex(secret, body)).slice(0, 32);
     return safeEqual(want, parts[1]) ? email : null;
@@ -689,6 +749,18 @@ async function traineeDashboard(env, t, month) {
 
   const counted = present + absent + leave;
   const percent = counted > 0 ? Math.round((present / counted) * 1000) / 10 : 0;
+
+  /* DGT style: guzre hue holiday bhi absent me gino */
+  let holidayAbsent = 0;
+  let hcur = start, hguard = 0;
+  while (hcur <= today && hguard < 500) {
+    hguard++;
+    const wd = isoWeekday(hcur);
+    if (wd !== 0 && wd !== 6 && holSet.has(hcur)) holidayAbsent++;
+    hcur = addDayIso(hcur);
+  }
+  const dgtCounted = counted + holidayAbsent;
+  const dgtPercent = dgtCounted > 0 ? Math.round((present / dgtCounted) * 1000) / 10 : 0;
   const totalLeave = Number(t.total_leave || sStat.allowedLeave);
   const r1 = (n) => Math.round(n * 10) / 10;
 
@@ -709,6 +781,8 @@ async function traineeDashboard(env, t, month) {
       leaveLeft: Math.max(0, r1(totalLeave - leave)), totalLeave: totalLeave,
       hours: r1(hours), workingDays: r1(counted), percent: percent,
       required: 80, ok: percent >= 80,
+      holidayAbsent: holidayAbsent, dgtPercent: dgtPercent, dgtCounted: dgtCounted,
+      holidayMode: await getHolidayMode(env),
       safeLeaves: safeLeaves, safeByPct: safeByPct
     },
     month: selMonth,
@@ -802,7 +876,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-17-emailreset", ok: true });
+    return json({ version: "2026-12-17-final", ok: true });
   }
 
   const body = async () => {
@@ -819,7 +893,7 @@ async function handle(request, env) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
 
   if (method === "POST" && p === "/api/register") {
-    if (tooMany("reg:" + ip, 8, 10 * 60 * 1000)) return json({ error: "Too many attempts. Please try again in a few minutes." }, 429);
+    if (await tooMany(env, "reg:" + ip, 8, 10 * 60 * 1000)) return json({ error: "Too many attempts. Please try again in a few minutes." }, 429);
     const b = await body();
     const name = String(b.name || "").trim();
     const address = String(b.address || "").trim();
@@ -905,6 +979,17 @@ async function handle(request, env) {
     let pl = {};
     try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
     const now = new Date().toISOString();
+
+    /* email verify karne wala hi password set kare - dusre ka password na chale */
+    const given = String(b.password || "");
+    if (given) {
+      if (!validPassword(given)) {
+        return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
+      }
+      const s2 = randomHex(16);
+      pl.passHash = await makePasswordHash(given, s2);
+      pl.passSalt = s2;
+    }
     if (!pl.passHash || !pl.passSalt) return json({ error: "Please submit the registration form again" }, 400);
     await env.DB.prepare(
       `INSERT INTO registrations
@@ -926,6 +1011,9 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/register/send-link") {
+    if (await tooMany(env, "link:" + ip, 5, 15 * 60 * 1000)) {
+      return json({ error: "Too many link requests. Try again in 15 minutes." }, 429);
+    }
     const b = await body();
     const email = String(b.email || "").trim().toLowerCase();
     const row = await env.DB.prepare("SELECT email FROM otp WHERE email = ?").bind(email).first();
@@ -963,6 +1051,16 @@ async function handle(request, env) {
     let pl = {};
     try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
     const now = new Date().toISOString();
+
+    const given2 = String(b.password || "");
+    if (given2) {
+      if (!validPassword(given2)) {
+        return json({ error: "Password needs 8+ characters with a capital, a small letter, a number and a symbol" }, 400);
+      }
+      const s3 = randomHex(16);
+      pl.passHash = await makePasswordHash(given2, s3);
+      pl.passSalt = s3;
+    }
     await env.DB.prepare(
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
@@ -982,7 +1080,7 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/password-login") {
-    if (tooMany("login:" + ip, 12, 10 * 60 * 1000)) return json({ error: "Too many sign-in attempts. Try again later." }, 429);
+    if (await tooMany(env, "login:" + ip, 12, 10 * 60 * 1000)) return json({ error: "Too many sign-in attempts. Try again later." }, 429);
     const b = await body();
     const ident = String(b.id || "").trim().toLowerCase();
     const phone = ident.replace(/[^0-9]/g, "").slice(-10);
@@ -1060,7 +1158,7 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/password-reset") {
-    if (tooMany("reset:" + ip, 8, 15 * 60 * 1000)) return json({ error: "Too many reset attempts. Try again later." }, 429);
+    if (await tooMany(env, "reset:" + ip, 8, 15 * 60 * 1000)) return json({ error: "Too many reset attempts. Try again later." }, 429);
     const b = await body();
     const mobile = String(b.mobile || "").replace(/[^0-9]/g, "").slice(-10);
     const password = String(b.password || "");
@@ -1080,12 +1178,14 @@ async function handle(request, env) {
     const passHash = await makePasswordHash(password, salt);
     await env.DB.prepare("UPDATE registrations SET pass_hash = ?, pass_salt = ? WHERE mobile = ?")
       .bind(passHash, salt, mobile).run();
+    const accM = await env.DB.prepare("SELECT email FROM registrations WHERE mobile = ?").bind(mobile).first();
+    if (accM && accM.email) await bumpSessionVersion(env, accM.email);
     return json({ ok: true, message: "Password updated. You can sign in now." });
   }
 
   /* ---------- forgot password via EMAIL (secure) ---------- */
   if (method === "POST" && p === "/api/password-reset/email-otp") {
-    if (tooMany("rste:" + ip, 5, 15 * 60 * 1000)) {
+    if (await tooMany(env, "rste:" + ip, 5, 15 * 60 * 1000)) {
       return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
     }
     const b = await body();
@@ -1113,7 +1213,7 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/password-reset/email-verify") {
-    if (tooMany("rstv:" + ip, 10, 15 * 60 * 1000)) {
+    if (await tooMany(env, "rstv:" + ip, 10, 15 * 60 * 1000)) {
       return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
     }
     const b = await body();
@@ -1154,6 +1254,7 @@ async function handle(request, env) {
     const passHash = await makePasswordHash(password, salt);
     await env.DB.prepare("UPDATE registrations SET pass_hash = ?, pass_salt = ? WHERE email = ?")
       .bind(passHash, salt, email).run();
+    await bumpSessionVersion(env, email);
 
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
     await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("bf:" + email).run();
@@ -1207,6 +1308,8 @@ async function handle(request, env) {
     let guser;
     try { guser = await whoami(env, b); }
     catch (e) { return json({ error: e.message }, 401); }
+    const blockMsg = await assertApproved(env, guser.email);
+    if (blockMsg) return json({ error: blockMsg }, 403);
     const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
     if (!t) return json({ error: "No trainee record is linked to your account yet. Ask the admin." }, 404);
     let d, err = null;
@@ -1219,6 +1322,8 @@ async function handle(request, env) {
     const b = await body();
     let guser;
     try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
+    const blockMsg = await assertApproved(env, guser.email);
+    if (blockMsg) return json({ error: blockMsg }, 403);
     const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
     if (!t) return json({ error: "No trainee record is linked to your account yet." }, 404);
 
@@ -1241,7 +1346,8 @@ async function handle(request, env) {
         `INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, source, updated_at)
          VALUES (?,?,?,?,?,?,'trainee',?)
          ON CONFLICT(id) DO UPDATE SET status=excluded.status, in_time=excluded.in_time,
-           out_time=excluded.out_time, source='trainee', updated_at=excluded.updated_at`
+           out_time=excluded.out_time, source='trainee', updated_at=excluded.updated_at
+         WHERE attendance.source IS NULL OR attendance.source <> 'admin-import'`
       ).bind(t.id + "|" + date, t.id, date, inT, outT, status, now));
     }
     if (stmts.length) await env.DB.batch(stmts);
@@ -1253,6 +1359,8 @@ async function handle(request, env) {
     const b = await body();
     let guser;
     try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
+    const blockMsg = await assertApproved(env, guser.email);
+    if (blockMsg) return json({ error: blockMsg }, 403);
     const t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(guser.email).first();
     if (!t) return json({ error: "No trainee record is linked to your account yet." }, 404);
 
@@ -1260,7 +1368,7 @@ async function handle(request, env) {
     if (!/^\d{4}-\d{2}$/.test(month)) return json({ error: "Valid month required (YYYY-MM)" }, 400);
 
     const r = await env.DB.prepare(
-      "DELETE FROM attendance WHERE trainee_id = ? AND substr(date,1,7) = ?"
+      "DELETE FROM attendance WHERE trainee_id = ? AND substr(date,1,7) = ? AND (source IS NULL OR source <> 'admin-import')"
     ).bind(t.id, month).run();
 
     const d = await traineeDashboard(env, t, month);
@@ -1321,7 +1429,7 @@ async function handle(request, env) {
   /* ---------------- admin ---------------- */
 
   /* admin token brute-force lockout */
-  if (tooMany("admin:" + ip, 10, 15 * 60 * 1000)) {
+  if (await tooMany(env, "admin:" + ip, 10, 15 * 60 * 1000)) {
     return json({ error: "Too many admin attempts. Try again in 15 minutes." }, 429);
   }
   if (!tokenOk(request.headers.get("x-auth-token"), env.APP_TOKEN)) {
@@ -1357,7 +1465,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-17-emailreset",
+      version: "2026-12-17-final",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1409,6 +1517,17 @@ async function handle(request, env) {
     if (!sess) return json({ error: "No session found" }, 404);
     const out = await archiveSession(env, sess, { dryRun: !!b.dryRun });
     return json(Object.assign({ ok: true }, out));
+  }
+
+  if (method === "GET" && p === "/api/admin/setting") {
+    return json({ holidayAbsent: await getHolidayMode(env) });
+  }
+
+  if (method === "POST" && p === "/api/admin/setting") {
+    const b = await body();
+    const on = b.holidayAbsent === true || b.holidayAbsent === "true" || b.holidayAbsent === 1;
+    const ok = await setHolidayMode(env, on);
+    return json({ ok: ok, holidayAbsent: on });
   }
 
   if (method === "GET" && p === "/api/admin/stats") {
