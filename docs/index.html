@@ -2211,7 +2211,7 @@ function renderDash(dash){
       '<div class="td-stat"><span>Leave used</span><b class="b">' + (st.leaveUsed || 0) + '<small> days</small></b></div>' +
       '<div class="td-stat"><span>Leave remaining</span><b class="g">' + (st.leaveLeft || 0) + '<small> days</small></b></div>' +
       '<div class="td-stat"><span>Attendance</span><b class="' + (low ? "r" : "g") + '">' + pct + '%</b></div>' +
-      '<div class="td-stat"><span>Working days</span><b class="b">' + (st.workingDays || 0) + '</b></div>' +
+      '<div class="td-stat"><span>Working days</span><b class="b">' + (st.workingDays || 0) + '<small> / ' + ((dash.session && dash.session.workingDays) || 0) + '</small></b></div>' +
     "</div>" +
     '<div class="td-total">Session total · Present: <b>' + (st.present || 0) + ' days</b> · Absent: <b>' + (st.absent || 0) + ' days</b> · Leave: <b>' + (st.leaveUsed || 0) + ' days</b> · Hours: <b>' + (st.hours || 0) + '</b></div>' +
     '<div class="td-bar"><div class="td-fill' + (low ? " low" : "") + '" style="width:' + Math.min(100, pct) + '%"></div></div>' +
@@ -2372,7 +2372,7 @@ function tdFile(ev){
           });
         }
         /* speed: image chhoti karo (max 1000px) - OCR 3-4x fast */
-        const MAXW = 1100;
+        const MAXW = 900;
         let src = img;
         if (img.width > MAXW){
           const sc = MAXW / img.width;
@@ -2417,6 +2417,30 @@ async function tdDeleteMonth(){
     renderDash(d);
     tdSetMsg("Deleted " + (d.deleted || 0) + " rows.", "ok");
   }catch(e){ tdSetMsg("Delete failed: " + e.message, "err"); }
+}
+
+function autoPickMonth(rows){
+  if (!rows || !rows.length) return "";
+  const counts = {};
+  rows.forEach(function(r){
+    const m = String(r.date || "").slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(m)) counts[m] = (counts[m] || 0) + 1;
+  });
+  let best = "", n = 0;
+  Object.keys(counts).forEach(function(m){ if (counts[m] > n){ n = counts[m]; best = m; } });
+  if (!best) return "";
+  TD.pickMonth = best;
+  /* month dropdown turant us mahine par */
+  const sel = $("monthSel");
+  if (sel){
+    if (![].some.call(sel.options, function(o){ return o.value === best; })){
+      const op = document.createElement("option");
+      op.value = best; op.textContent = best;
+      sel.appendChild(op);
+    }
+    sel.value = best;
+  }
+  return best;
 }
 
 function showPreview(rows){

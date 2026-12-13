@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; form-action 'self' https://cits-attendance.firebaseapp.com https://accounts.google.com; manifest-src 'self'; worker-src blob:; object-src 'none'; base-uri 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src blob:; object-src 'none'; base-uri 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>CITS Trainee — My Attendance</title>
@@ -259,7 +259,7 @@ function renderDash(dash){
   $("sAbsent").textContent = st.absent || 0;
   $("sLeave").textContent = st.leaveLeft || 0;
   $("sUsed").textContent = st.leaveUsed || 0;
-  $("sWork").textContent = st.workingDays || 0;
+  $("sWork").textContent = (st.workingDays || 0) + " / " + ((dash.session && dash.session.workingDays) || 0);
   $("sPct").textContent = pct + "%";
   $("sPct").style.color = low ? "var(--red)" : "var(--green)";
 
@@ -386,7 +386,7 @@ function onFile(ev){
             sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
           });
         }
-        const MAXW = 1100;
+        const MAXW = 900;
         let src = img;
         if (img.width > MAXW){
           const k = MAXW / img.width;
@@ -416,6 +416,28 @@ async function deleteMonth(){
     renderDash(d);
     msg("upMsg", "Deleted " + (d.deleted || 0) + " rows.", "ok");
   }catch(e){ msg("upMsg", "Delete failed: " + e.message, "err"); }
+}
+
+function autoPickMonth(rows){
+  if (!rows || !rows.length) return "";
+  const counts = {};
+  rows.forEach(function(r){
+    const m = String(r.date || "").slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(m)) counts[m] = (counts[m] || 0) + 1;
+  });
+  let best = "", n = 0;
+  Object.keys(counts).forEach(function(m){ if (counts[m] > n){ n = counts[m]; best = m; } });
+  if (!best) return "";
+  const sel = document.getElementById("monthSel");
+  if (sel){
+    if (![].some.call(sel.options, function(o){ return o.value === best; })){
+      const op = document.createElement("option");
+      op.value = best; op.textContent = best;
+      sel.appendChild(op);
+    }
+    sel.value = best;
+  }
+  return best;
 }
 
 async function saveRows(){
