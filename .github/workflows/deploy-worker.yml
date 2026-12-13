@@ -7,10 +7,19 @@ on:
       - 'cloudflare/**'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     name: Deploy worker
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
