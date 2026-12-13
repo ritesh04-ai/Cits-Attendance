@@ -802,7 +802,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-13-fix2", ok: true });
+    return json({ version: "2026-12-16-hard20", ok: true });
   }
 
   const body = async () => {
@@ -1154,6 +1154,10 @@ async function handle(request, env) {
       const date = String(r.date || "").slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
       if (date > todayIso()) continue;   /* future date allowed nahi */
+      const inT = String(r.in || "").slice(0, 8);
+      const outT = String(r.out || "").slice(0, 8);
+      const timeOk = (v) => v === "" || /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v);
+      if (!timeOk(inT) || !timeOk(outT)) continue;
       const st = String(r.status || "PRESENT").toUpperCase();
       const status = ["PRESENT","ABSENT","LEAVE","HALF","HALF_DAY"].includes(st) ? (st === "HALF" ? "HALF_DAY" : st) : "PRESENT";
       stmts.push(env.DB.prepare(
@@ -1161,7 +1165,7 @@ async function handle(request, env) {
          VALUES (?,?,?,?,?,?,'trainee',?)
          ON CONFLICT(id) DO UPDATE SET status=excluded.status, in_time=excluded.in_time,
            out_time=excluded.out_time, source='trainee', updated_at=excluded.updated_at`
-      ).bind(t.id + "|" + date, t.id, date, String(r.in || ""), String(r.out || ""), status, now));
+      ).bind(t.id + "|" + date, t.id, date, inT, outT, status, now));
     }
     if (stmts.length) await env.DB.batch(stmts);
     const d = await traineeDashboard(env, t, String(b.month || ""));
@@ -1276,7 +1280,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-13-fix2",
+      version: "2026-12-16-hard20",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
