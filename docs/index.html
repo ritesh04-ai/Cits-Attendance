@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -778,7 +778,7 @@
   .td-leave-note{font-size:12px;color:#0F4C81;background:#EAF1FA;border-radius:9px;padding:7px 9px;margin-top:8px;line-height:1.45}
   .td-leave-note b{color:#0F4C81}
   .td-msg{font-size:12px;color:#5B6B7A;margin-top:8px;min-height:16px;line-height:1.45}
-  .td-msg.ok{color:#1E7F4F}.td-msg.err{color:#C0392B}
+  .td-msg.ok{color:#1E7F4F}.td-msg.err{color:#C0392B}.td-msg.warn{color:#B45309}
   .td-table{overflow-x:auto;max-height:340px;overflow:auto;margin-top:12px;border:1px solid #E4ECF3;border-radius:12px;background:#fff}
   .td-monthbar{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap}
   .td-monthbar label{font-size:12px;font-weight:700;color:#5B6B7A}
@@ -997,8 +997,7 @@
                   <button type="button" class="linkbtn" onclick="fpMode('mobile')" style="display:none">Use mobile instead</button>
                 </div>
               </div>
-              <div id="fpOtpBox" class="hide" style="margin-top:8px">
-                <div class="otp-card" id="otpCard-fpOtp">
+              <div id="fpOtpBox" class="hide" style="margin-top:8px">                <div class="otp-card" id="otpCard-fpOtp">
                   <div class="otp-title">Enter the code</div>
                   <div class="otp-sub">Enter the 6-digit code sent to your mobile.</div>
                   <div class="otp-boxes" data-target="fpOtp" data-len="6"></div>
@@ -1997,8 +1996,7 @@ function parseAttendanceText(text, fallbackDate){
       const [ih, im] = a.inT.split(":").map(Number);
       let [oh, om] = outT.split(":").map(Number);
       if (oh * 60 + om <= ih * 60 + im && oh * 60 + om < 720){
-        oh = (oh + 12) % 24;
-        outT = String(oh).padStart(2, "0") + ":" + String(om).padStart(2, "0");
+        oh = (oh + 12) % 24;        outT = String(oh).padStart(2, "0") + ":" + String(om).padStart(2, "0");
       }
     }
     return { name: a.name, inTime: a.inT, outTime: outT };
@@ -2020,16 +2018,32 @@ function matchTrainee(name){
   return TRAINEES.find((t) => tokens.every((w) => norm(t.name).includes(w))) || null;
 }
 
+let TESS_LOADING = null;
 async function loadTesseract(){
   if (window.Tesseract) return window.Tesseract;
-  await new Promise((resolve, reject) => {
-    const sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-    sc.onload = resolve;
-    sc.onerror = () => reject(new Error("OCR library did not load. Check your internet."));
-    document.head.appendChild(sc);
-  });
-  return window.Tesseract;
+  if (TESS_LOADING) return TESS_LOADING;
+  const urls = [
+    "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js",
+    "https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"
+  ];
+  TESS_LOADING = (async function(){
+    for (let i = 0; i < urls.length; i++){
+      try{
+        await new Promise(function(res, rej){
+          const sc = document.createElement("script");
+          sc.src = urls[i];
+          sc.onload = res;
+          sc.onerror = function(){ rej(new Error("blocked")); };
+          document.head.appendChild(sc);
+          setTimeout(function(){ rej(new Error("timeout")); }, 20000);
+        });
+        if (window.Tesseract) return window.Tesseract;
+      }catch(e){ /* agla CDN try karo */ }
+    }
+    TESS_LOADING = null;
+    throw new Error("OCR library could not be downloaded. Check your internet and try again.");
+  })();
+  return TESS_LOADING;
 }
 
 async function handleScreenshot(file){
@@ -2065,7 +2079,7 @@ async function handleScreenshot(file){
     $("ocrActions").classList.remove("hide");
     window.__importDate = parsed.date;
   } catch (e) {
-    msg.textContent = "OCR fail: " + (e.message || e);
+    msg.textContent = "OCR failed: " + (e.message || e);
   }
 }
 
@@ -2504,7 +2518,7 @@ function tdSignOut(){
 }
 
 async function tdMonth(m){
-  tdSetMsg("Month load ho raha hai...");
+  tdSetMsg("Loading the month...");
   try{
     const r = await fetch(CONFIG.server + "/api/me", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -2515,7 +2529,7 @@ async function tdMonth(m){
     TD.dash = d; TD.err = d.dashErr || "";
     renderDash(d);
     tdSetMsg("");
-  }catch(e){ tdSetMsg("Month load fail: " + e.message, "err"); }
+  }catch(e){ tdSetMsg("Could not load the month: " + e.message, "err"); }
 }
 
 function tdSetMsg(txt, kind){
@@ -2583,14 +2597,13 @@ let OCR_DIAG_LAST_STATUS = "OCR initialization abhi shuru nahi hua";
 let OCR_DIAG_LAST_ERROR = "";
 let OCR_DIAG_LISTENERS_READY = false;
 let UP_PCT = 0;
+let UP_ERRORS = [];
 let UP_TIMER = null;
 let UP_STAGE = "Files prepare ho rahi hain";
-
-function startUploadTicker(){
+function startUploadTicker(prefix){
   stopUploadTicker();
-  UP_TIMER = setInterval(function(){
-    tdSetMsg(UP_STAGE + " · " + Math.max(0, Math.min(100, Number(UP_PCT) || 0)) + "%");
-  }, 400);
+  UP_STAGE = prefix || UP_STAGE;
+  UP_TIMER = setInterval(function(){ tdSetMsg(UP_STAGE + " · " + UP_PCT + "%"); }, 400);
 }
 function stopUploadTicker(){
   if (UP_TIMER){ clearInterval(UP_TIMER); UP_TIMER = null; }
@@ -2601,45 +2614,9 @@ function setOcrStage(stage, pct){
   if (typeof pct === "number") UP_PCT = Math.max(0, Math.min(100, Math.round(pct)));
   tdSetMsg(UP_STAGE + " · " + UP_PCT + "%");
 }
-function loadTesseractScript(){
-  if (window.Tesseract) return Promise.resolve(window.Tesseract);
-  if (OCR_READY) return OCR_READY;
-  OCR_READY = new Promise(function(resolve, reject){
-    let settled = false;
-    const sc = document.createElement("script");
-    const timer = setTimeout(function(){
-      if (settled) return;
-      settled = true;
-      OCR_READY = null;
-      reject(new Error("Tesseract library load timeout: 30 seconds mein CDN se JavaScript nahi aayi."));
-    }, 30000);
-    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-    sc.async = true;
-    sc.onload = function(){
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (window.Tesseract) resolve(window.Tesseract);
-      else {
-        OCR_READY = null;
-        reject(new Error("Tesseract library load hui, lekin window.Tesseract available nahi hai."));
-      }
-    };
-    sc.onerror = function(){
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      OCR_READY = null;
-      reject(new Error("Tesseract CDN load nahi hua. Internet connection, CDN ya browser restriction check karein."));
-    };
-    document.head.appendChild(sc);
-  });
-  return OCR_READY;
-}
 function getOcrWorker(){
   if (OCR_WORKER) return Promise.resolve(OCR_WORKER);
   if (OCR_WORKER_READY) return OCR_WORKER_READY;
-
   OCR_WORKER_READY = (async function(){
     setOcrStage("OCR engine load ho raha hai", 0);
     if (!OCR_DIAG_LISTENERS_READY){
@@ -2665,9 +2642,8 @@ function getOcrWorker(){
         }
       });
     }
-    const T = await loadTesseractScript();
+    const T = await loadTesseract();
     setOcrStage("OCR Worker start ho raha hai", 0);
-
     let timedOut = false;
     let timer = null;
     const createPromise = T.createWorker("eng", 1, {
@@ -2675,25 +2651,21 @@ function getOcrWorker(){
       workerBlobURL: true,
       cacheMethod: "write",
       logger: function(m){
-        if (!m) return;
-        if (m.status){ OCR_DIAG_LAST_STATUS = m.status + (typeof m.progress === "number" ? " (" + Math.round(m.progress * 100) + "%)" : ""); }
-        if (m.status === "recognizing text" && typeof m.progress === "number"){
-          setOcrStage(UP_STAGE, m.progress * 100);
-        } else if (m.status){
-          const labels = {
-            "loading tesseract core": "OCR core load ho raha hai",
-            "initializing tesseract": "OCR engine initialize ho raha hai",
-            "loading language traineddata": "English language data download ho raha hai",
-            "initializing api": "OCR API taiyar ho rahi hai"
-          };
-          setOcrStage(labels[m.status] || ("OCR: " + m.status), UP_PCT);
-        }
+        if (!m || !m.status) return;
+        OCR_DIAG_LAST_STATUS = m.status + (typeof m.progress === "number" ? " (" + Math.round(m.progress * 100) + "%)" : "");
+        const labels = {
+          "loading tesseract core": "OCR core load ho raha hai",
+          "initializing tesseract": "OCR engine initialize ho raha hai",
+          "loading language traineddata": "English language data download ho raha hai",
+          "initializing api": "OCR API taiyar ho rahi hai"
+        };
+        if (m.status === "recognizing text" && typeof m.progress === "number") setOcrStage(UP_STAGE, m.progress * 100);
+        else setOcrStage(labels[m.status] || ("OCR: " + m.status), UP_PCT);
       },
       errorHandler: function(err){
         const detail = err && err.message ? err.message : String(err || "Unknown worker error");
         OCR_DIAG_LAST_ERROR = detail;
         console.error("Tesseract worker error:", err);
-        setOcrStage("OCR Worker error: " + detail.slice(0, 180), 0);
         tdSetMsg("OCR Worker error: " + detail, "err");
       }
     }, {
@@ -2702,13 +2674,9 @@ function getOcrWorker(){
       load_freq_dawg: "0",
       preserve_interword_spaces: "1"
     }).then(function(worker){
-      if (timedOut){
-        try { worker.terminate(); } catch(e){}
-        throw new Error("OCR Worker timeout ke baad late start hua; page refresh karke dobara try karein.");
-      }
+      if (timedOut){ try { worker.terminate(); } catch(e){}; throw new Error("OCR Worker timeout ke baad late start hua; page refresh karke dobara try karein."); }
       return worker;
     });
-
     const timeoutPromise = new Promise(function(resolve, reject){
       timer = setTimeout(function(){
         timedOut = true;
@@ -2716,27 +2684,27 @@ function getOcrWorker(){
         reject(new Error("OCR Worker initialization timeout: 90 seconds tak ready nahi hua. " + diag));
       }, 90000);
     });
-
     try{
       OCR_WORKER = await Promise.race([createPromise, timeoutPromise]);
       setOcrStage("OCR Worker ready", 100);
       return OCR_WORKER;
-    }finally{
-      if (timer) clearTimeout(timer);
-    }
+    }finally{ if (timer) clearTimeout(timer); }
   })().catch(function(err){
     OCR_WORKER = null;
     OCR_WORKER_READY = null;
     OCR_READY = null;
     const detail = err && err.message ? err.message : String(err || "Unknown OCR error");
+    OCR_DIAG_LAST_ERROR = detail;
     console.error("OCR initialization failed:", err);
     setOcrStage("OCR start fail: " + detail.slice(0, 180), 0);
     tdSetMsg("OCR start fail: " + detail, "err");
     throw new Error(detail);
   });
-
+  OCR_READY = OCR_WORKER_READY;
   return OCR_WORKER_READY;
 }
+
+/* dashboard khulte hi OCR engine background me taiyar karo */
 function preloadOcr(){
   if (OCR_WORKER) return Promise.resolve(OCR_WORKER);
   return getOcrWorker().catch(function(err){
@@ -2746,170 +2714,164 @@ function preloadOcr(){
     return null;
   });
 }
+
+
 const SEEN_FILES = new Set();
 
-async function tdFile(ev){
-  const input = ev && ev.target;
-  const files = Array.prototype.slice.call((input && input.files) || []);
+function tdFile(ev){
+  let files = Array.prototype.slice.call(ev.target.files || []);
   if (!files.length) return;
 
-  const accepted = [];
-  let skipped = 0;
-  files.forEach(function(f){
-    const key = f.name + "|" + f.size + "|" + (f.lastModified || 0);
-    if (SEEN_FILES.has(key)) skipped++;
-    else accepted.push({file:f, key:key});
-  });
-  if (!accepted.length){
-    tdSetMsg("Ye file pehle successfully read ho chuki hai. Retry ke liye page refresh karein.", "err");
-    if (input) input.value = "";
+  /* duplicate files skip - naam + size + modified */
+  const before = files.length;
+  const fpOf = function(f){ return f.name + "|" + f.size + "|" + (f.lastModified || 0); };
+  files = files.filter(function(f){ return !SEEN_FILES.has(fpOf(f)); });
+  const skipped = before - files.length;
+  if (!files.length){
+    tdSetMsg("These files were already read. Choose a new file.", "err");
     return;
   }
-
   UP_PCT = 0;
-  UP_STAGE = "Files prepare ho rahi hain";
-  startUploadTicker();
+  UP_ERRORS = [];
+  startUploadTicker("Uploading...");
+  tdSetMsg("Uploading... 0%" + (skipped ? " (" + skipped + " duplicate skipped)" : ""));
 
-  const pdfFiles = accepted.filter(x => /pdf$/i.test(x.file.type) || /\.pdf$/i.test(x.file.name));
-  const otherFiles = accepted.filter(x => pdfFiles.indexOf(x) === -1);
-  const xlsFiles = otherFiles.filter(x => /\.xlsx?$/i.test(x.file.name));
-  const remaining = otherFiles.filter(x => xlsFiles.indexOf(x) === -1);
-  const imgFiles = remaining.filter(x => /^image\//i.test(x.file.type) || /\.(jpe?g|png|webp|bmp)$/i.test(x.file.name));
-  const textFiles = remaining.filter(x => imgFiles.indexOf(x) === -1);
+  const pdfFiles = files.filter(function(f){ return /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name); });
+  const restFiles = files.filter(function(f){ return pdfFiles.indexOf(f) === -1; });
+  const xlsFiles = restFiles.filter(function(f){ return /\.xlsx?$/i.test(f.name); });
+  const docFiles = restFiles.filter(function(f){ return xlsFiles.indexOf(f) === -1; });
+  const textFiles = docFiles.filter(function(f){ return !isImage(f); });
+  const isImage = function(f){
+    return /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(f.name || "");
+  };
+  const imgFiles = docFiles.filter(isImage);
 
   const allRows = [];
-  const errors = [];
-  const successfulKeys = [];
-  function addRows(text){
-    const parsed = tdParseText(text || "") || [];
-    parsed.forEach(function(r){ allRows.push(r); });
-    return parsed.length;
-  }
+  let done = 0;
 
-  try{
-    for (const item of textFiles){
-      try{
-        setOcrStage("Text/CSV file read ho rahi hai", 0);
-        const content = await new Promise(function(resolve, reject){
-          const fr = new FileReader();
-          fr.onload = function(){ resolve(fr.result || ""); };
-          fr.onerror = function(){ reject(new Error("File read nahi ho paayi.")); };
-          fr.readAsText(item.file);
-        });
-        if (addRows(content) > 0) successfulKeys.push(item.key);
-        else errors.push(item.file.name + ": attendance data nahi mila");
-      }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
-    }
-
-    for (const item of xlsFiles){
-      try{
-        setOcrStage("Excel file read ho rahi hai", 0);
-        const XLSX = await loadSheetJs();
-        const buf = await item.file.arrayBuffer();
-        const wb = XLSX.read(buf, {type:"array"});
-        const sh = wb.Sheets[wb.SheetNames[0]];
-        if (!sh) throw new Error("Excel sheet nahi mili.");
-        if (addRows(XLSX.utils.sheet_to_csv(sh, {blankrows:false})) > 0) successfulKeys.push(item.key);
-        else errors.push(item.file.name + ": attendance data nahi mila");
-      }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
-    }
-
-    if (imgFiles.length){
-      let worker = null;
-      try{ worker = await getOcrWorker(); }
-      catch(e){ imgFiles.forEach(x => errors.push(x.file.name + ": " + (e.message || e))); }
-      if (worker){
-        for (let i = 0; i < imgFiles.length; i++){
-          const item = imgFiles[i];
-          try{
-            setOcrStage("इमेज " + (i+1) + "/" + imgFiles.length + " पढ़ी जा रही है…", 0);
-            const img = await loadImage(item.file);
-            if (!img.width || !img.height) throw new Error("Image dimensions invalid hain.");
-            const maxWidth = 1200;
-            let src = img;
-            if (img.width > maxWidth){
-              const scale = maxWidth / img.width;
-              const canvas = document.createElement("canvas");
-              canvas.width = maxWidth;
-              canvas.height = Math.max(1, Math.round(img.height * scale));
-              const ctx = canvas.getContext("2d");
-              if (!ctx) throw new Error("Browser canvas available nahi hai.");
-              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-              src = canvas;
-            }
-            setOcrStage("इमेज " + (i+1) + "/" + imgFiles.length + " का टेक्स्ट पहचाना जा रहा है…", 0);
-            const result = await worker.recognize(src);
-            if (addRows(result && result.data ? result.data.text : "") > 0) successfulKeys.push(item.key);
-            else errors.push(item.file.name + ": attendance date/data nahi mila; dobara try kar sakte hain");
-          }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
-        }
-      }
-    }
-
-    if (pdfFiles.length){
-      let worker = null, pdfjs = null;
-      try{
-        worker = await getOcrWorker();
-        pdfjs = await loadPdfJs();
-      }catch(e){ pdfFiles.forEach(x => errors.push(x.file.name + ": " + (e.message || e))); }
-      if (worker && pdfjs){
-        for (let i = 0; i < pdfFiles.length; i++){
-          const item = pdfFiles[i];
-          try{
-            setOcrStage("PDF " + (i+1) + "/" + pdfFiles.length + " पढ़ी जा रही है…", 0);
-            const buffer = await item.file.arrayBuffer();
-            const doc = await pdfjs.getDocument({data:buffer}).promise;
-            const pages = Math.min(doc.numPages, 12);
-            let pdfRows = 0;
-            for (let pg = 1; pg <= pages; pg++){
-              setOcrStage("PDF " + (i+1) + "/" + pdfFiles.length + " · page " + pg + "/" + pages, 0);
-              const page = await doc.getPage(pg);
-              const base = page.getViewport({scale:1});
-              const scale = Math.min(2, 1200 / base.width);
-              const viewport = page.getViewport({scale:scale});
-              const canvas = document.createElement("canvas");
-              canvas.width = Math.ceil(viewport.width);
-              canvas.height = Math.ceil(viewport.height);
-              const ctx = canvas.getContext("2d");
-              if (!ctx) throw new Error("PDF canvas available nahi hai.");
-              await page.render({canvasContext:ctx, viewport:viewport}).promise;
-              const result = await worker.recognize(canvas);
-              pdfRows += addRows(result && result.data ? result.data.text : "");
-            }
-            if (pdfRows > 0) successfulKeys.push(item.key);
-            else errors.push(item.file.name + ": attendance date/data nahi mila; dobara try kar sakte hain");
-          }catch(e){ errors.push(item.file.name + ": " + (e.message || e)); }
-        }
-      }
-    }
-
-    successfulKeys.forEach(function(key){ SEEN_FILES.add(key); });
+  function finish(){
+    stopUploadTicker();
+    files.forEach(function(f){
+      const fp = fpOf(f);
+      const failed = UP_ERRORS.some(function(e){ return e.indexOf(f.name || "file") === 0; });
+      if (!failed) SEEN_FILES.add(fp);
+    });
+    /* ek hi date ki rows ek baar */
     const byDate = {};
     allRows.forEach(function(r){ if (r && r.date) byDate[r.date] = r; });
     const rows = Object.keys(byDate).sort().map(function(d){ return byDate[d]; });
     TD.rows = rows;
-    if (input) input.value = "";
-
     if (!rows.length){
-      const detail = errors.length ? " Details: " + errors.join(" | ") : "";
-      tdSetMsg("Koi attendance date/data nahi mila. Saaf screenshot upload karein. " + detail, "err");
+      const why = UP_ERRORS.length
+        ? "Could not read the file: " + UP_ERRORS[0]
+        : "No dates were found.";
+      tdSetMsg(why + " Take a clear screenshot, or use CSV / XML / Excel.", "err");
       return;
     }
-
-    UP_PCT = 100;
     autoPickMonth(rows);
     showPreview(rows);
-    const saveButton = $("tdSaveBtn");
-    if (saveButton) saveButton.disabled = false;
-    const warning = errors.length ? " Kuch files process nahi hui: " + errors.join(" | ") : "";
-    tdSetMsg(rows.length + " attendance rows mili. Preview check karke Save dabayein." + warning, errors.length ? "err" : "ok");
-  }catch(e){
-    if (input) input.value = "";
-    tdSetMsg("Upload/OCR process fail: " + (e && e.message ? e.message : e) + ". Internet check karke retry karein.", "err");
-  }finally{
-    stopUploadTicker();
+    const sb = $("tdSaveBtn"); if (sb) sb.disabled = false;
+    let m2 = rows.length + " rows found for " + (TD.pickMonth || "this month") + ". Check below, then press Save.";
+    if (UP_ERRORS.length) m2 += " (" + UP_ERRORS.length + " file could not be read: " + UP_ERRORS[0] + ")";
+    tdSetMsg(m2, UP_ERRORS.length ? "warn" : "ok");
   }
+
+  function tick(){ done++; if (done >= files.length) finish(); }
+
+  /* Excel files - SheetJS se CSV me badlo */
+  xlsFiles.forEach(function(f){
+    (async function(){
+      try{
+        const XLSX = await loadSheetJs();
+        const buf = await f.arrayBuffer();
+        const wb = XLSX.read(buf, { type: "array" });
+        const sh = wb.Sheets[wb.SheetNames[0]];
+        const csv = XLSX.utils.sheet_to_csv(sh, { blankrows: false });
+        tdParseText(csv).forEach(function(r){ allRows.push(r); });
+      }catch(e){
+        UP_ERRORS.push((f.name || "file") + ": " + (e && e.message ? e.message : e));
+      }
+      tick();
+    })();
+  });
+
+  /* text files - turant */
+  textFiles.forEach(function(f){
+    const fr = new FileReader();
+    fr.onload = function(){
+      tdParseText(fr.result).forEach(function(r){ allRows.push(r); });
+      tick();
+    };
+    fr.onerror = tick;
+    fr.readAsText(f);
+  });
+
+  if (!imgFiles.length && !pdfFiles.length){ return; }
+
+  (async function(){
+    try{
+      const worker = await getOcrWorker();
+      UP_PCT = Math.max(UP_PCT, 0);
+      if (pdfFiles.length){
+        const pdfjs = await loadPdfJs();
+        for (let pf = 0; pf < pdfFiles.length; pf++){
+          tdSetMsg("Uploading... PDF " + (pf + 1) + "/" + pdfFiles.length + " · " + UP_PCT + "%");
+          try{
+            tdSetMsg("Reading PDF " + (pf + 1) + "/" + pdfFiles.length + "...");
+            const buf = await pdfFiles[pf].arrayBuffer();
+            const doc = await pdfjs.getDocument({ data: buf }).promise;
+            const pages = Math.min(doc.numPages, 12);
+            for (let pg = 1; pg <= pages; pg++){
+              const page = await doc.getPage(pg);
+              const base = page.getViewport({ scale: 1 });
+              const sc2 = Math.min(2, 1200 / base.width);
+              const vp = page.getViewport({ scale: sc2 });
+              const cv = document.createElement("canvas");
+              cv.width = vp.width; cv.height = vp.height;
+              await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+              const res = await worker.recognize(cv);
+              tdParseText(res.data.text || "").forEach(function(r){ allRows.push(r); });
+            }
+          }catch(e){
+            UP_ERRORS.push((pdfFiles[pf].name || "pdf") + ": " + (e && e.message ? e.message : e));
+          }
+          tick();
+        }
+      }
+
+      for (let i = 0; i < imgFiles.length; i++){
+        const f = imgFiles[i];
+        tdSetMsg("Uploading... " + (i + 1) + "/" + imgFiles.length + " · " + UP_PCT + "%");
+        try{
+          tdSetMsg("Reading image " + (i + 1) + "/" + imgFiles.length + "...");
+          const img = await loadImage(f);
+          const MAXW = 650;
+          let src = img;
+          if (img.width > MAXW){
+            const k = MAXW / img.width;
+            const cv = document.createElement("canvas");
+            cv.width = MAXW;
+            cv.height = Math.round(img.height * k);
+            cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+            src = cv;
+          }
+          const res = await worker.recognize(src);
+          tdParseText(res.data.text || "").forEach(function(r){ allRows.push(r); });
+        }catch(e){
+          UP_ERRORS.push((f.name || "image") + ": " + (e && e.message ? e.message : e));
+        }
+        tick();
+      }
+      /* worker reuse ke liye chhod do */
+    }catch(e){
+      tdSetMsg("OCR failed: " + (e.message || e) + " - try CSV / XML instead.", "err");
+      imgFiles.forEach(function(){ tick(); });
+    }
+  })();
 }
+
+
+
 let SHEETJS_READY = null;
 async function loadSheetJs(){
   if (window.XLSX) return window.XLSX;
@@ -3033,11 +2995,10 @@ function showPreview(rows){
   box.classList.remove("hide");
 }
 
-async function tdSave(){
-  if (!TD.rows.length) return;
+async function tdSave(){  if (!TD.rows.length) return;
   const btn = $("tdSaveBtn");
   if (btn) btn.disabled = true;
-  tdSetMsg("Save ho raha hai...");
+  tdSetMsg("Saving...");
   try{
     /* jis mahine ki rows hain, wahi month bhejo aur wahi dikhao */
     const firstMonth = TD.rows[0] && TD.rows[0].date ? String(TD.rows[0].date).slice(0, 7) : "";
@@ -3055,7 +3016,7 @@ async function tdSave(){
     renderDash(d);
     tdSetMsg(d.saved + " rows saved" + (firstMonth ? " for " + firstMonth : "") + ".", "ok");
   }catch(e){
-    tdSetMsg("Save fail: " + e.message, "err");
+    tdSetMsg("Could not save: " + e.message, "err");
     if (btn) btn.disabled = false;
   }
 }
