@@ -2579,6 +2579,9 @@ function tdParseText(text){
 let OCR_WORKER = null;
 let OCR_READY = null;
 let OCR_WORKER_READY = null;
+let OCR_DIAG_LAST_STATUS = "OCR initialization abhi shuru nahi hua";
+let OCR_DIAG_LAST_ERROR = "";
+let OCR_DIAG_LISTENERS_READY = false;
 let UP_PCT = 0;
 let UP_TIMER = null;
 let UP_STAGE = "Files prepare ho rahi hain";
@@ -2594,6 +2597,7 @@ function stopUploadTicker(){
 }
 function setOcrStage(stage, pct){
   UP_STAGE = stage;
+  OCR_DIAG_LAST_STATUS = stage;
   if (typeof pct === "number") UP_PCT = Math.max(0, Math.min(100, Math.round(pct)));
   tdSetMsg(UP_STAGE + " · " + UP_PCT + "%");
 }
@@ -2638,6 +2642,29 @@ function getOcrWorker(){
 
   OCR_WORKER_READY = (async function(){
     setOcrStage("OCR engine load ho raha hai", 0);
+    if (!OCR_DIAG_LISTENERS_READY){
+      OCR_DIAG_LISTENERS_READY = true;
+      window.addEventListener("securitypolicyviolation", function(ev){
+        OCR_DIAG_LAST_ERROR = "CSP blocked " + ev.blockedURI + " (" + ev.violatedDirective + ")";
+        console.error("OCR CSP violation:", OCR_DIAG_LAST_ERROR);
+        tdSetMsg("Browser security ne OCR resource block kiya: " + OCR_DIAG_LAST_ERROR, "err");
+      });
+      window.addEventListener("error", function(ev){
+        const msg = ev && ev.message ? ev.message : "Browser resource/worker error";
+        if (/worker|wasm|script|importscripts|tesseract/i.test(msg)){
+          OCR_DIAG_LAST_ERROR = msg;
+          console.error("OCR-related browser error:", ev);
+        }
+      });
+      window.addEventListener("unhandledrejection", function(ev){
+        const reason = ev && ev.reason;
+        const msg = reason && reason.message ? reason.message : String(reason || "");
+        if (/worker|wasm|tesseract|fetch|network/i.test(msg)){
+          OCR_DIAG_LAST_ERROR = msg;
+          console.error("OCR-related unhandled rejection:", reason);
+        }
+      });
+    }
     const T = await loadTesseractScript();
     setOcrStage("OCR Worker start ho raha hai", 0);
 
@@ -2649,6 +2676,7 @@ function getOcrWorker(){
       cacheMethod: "write",
       logger: function(m){
         if (!m) return;
+        if (m.status){ OCR_DIAG_LAST_STATUS = m.status + (typeof m.progress === "number" ? " (" + Math.round(m.progress * 100) + "%)" : ""); }
         if (m.status === "recognizing text" && typeof m.progress === "number"){
           setOcrStage(UP_STAGE, m.progress * 100);
         } else if (m.status){
@@ -2663,6 +2691,7 @@ function getOcrWorker(){
       },
       errorHandler: function(err){
         const detail = err && err.message ? err.message : String(err || "Unknown worker error");
+        OCR_DIAG_LAST_ERROR = detail;
         console.error("Tesseract worker error:", err);
         setOcrStage("OCR Worker error: " + detail.slice(0, 180), 0);
         tdSetMsg("OCR Worker error: " + detail, "err");
@@ -2683,7 +2712,8 @@ function getOcrWorker(){
     const timeoutPromise = new Promise(function(resolve, reject){
       timer = setTimeout(function(){
         timedOut = true;
-        reject(new Error("OCR Worker initialization timeout: 90 seconds tak ready nahi hua. Network/CDN, Worker ya WASM loading fail ho sakti hai."));
+        const diag = "Last OCR stage: " + OCR_DIAG_LAST_STATUS + (OCR_DIAG_LAST_ERROR ? " | Last browser/worker error: " + OCR_DIAG_LAST_ERROR : " | Browser/worker error event record nahi hua.");
+        reject(new Error("OCR Worker initialization timeout: 90 seconds tak ready nahi hua. " + diag));
       }, 90000);
     });
 
