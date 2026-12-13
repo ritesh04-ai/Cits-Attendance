@@ -639,7 +639,7 @@ async function traineeDashboard(env, t, month) {
     let status;
     if (isHoliday) status = "HOLIDAY";
     else if (isWeekend) status = "WEEKEND";
-    else if (rec) status = String(rec.status || "PRESENT").toUpperCase();
+    else if (rec) status = String(rec.status || "PRESENT").toUpperCase().replace("HALF_DAY", "HALF");
     else status = "ABSENT";
 
     if (!isHoliday && !isWeekend) {
@@ -669,7 +669,7 @@ async function traineeDashboard(env, t, month) {
     if (iso > today2) status = "UPCOMING";
     else if (isHoliday) status = "HOLIDAY";
     else if (isWeekend) status = "WEEKEND";
-    else if (rec) status = String(rec.status || "PRESENT").toUpperCase();
+    else if (rec) status = String(rec.status || "PRESENT").toUpperCase().replace("HALF_DAY", "HALF");
     else status = "ABSENT";
 
     const inT = rec ? (rec.in_time || "") : "";
@@ -752,7 +752,7 @@ async function buildSummary(env, month) {
     let inSum = 0, inCount = 0, outSum = 0, outCount = 0, hours = 0;
     for (const r of recs) {
       if (r.status === "PRESENT") present++;
-      else if (r.status === "HALF_DAY") { half++; present++; }
+      else if (r.status === "HALF_DAY" || r.status === "HALF") { half++; present += 0.5; }
       else if (r.status === "LEAVE") leaveUsed += Number(r.leave_days || 1);
       if (r.in_time) {
         const m1 = Number(r.in_time.slice(0, 2)) * 60 + Number(r.in_time.slice(3, 5));
@@ -802,7 +802,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-16-secfix", ok: true });
+    return json({ version: "2026-12-13-fix2", ok: true });
   }
 
   const body = async () => {
@@ -905,8 +905,7 @@ async function handle(request, env) {
     let pl = {};
     try { pl = JSON.parse(row.payload || "{}"); } catch (e) {}
     const now = new Date().toISOString();
-    const salt = randomHex(16);
-    const passHash = await makePasswordHash(String(pl.password || ""), salt);
+    if (!pl.passHash || !pl.passSalt) return json({ error: "Please submit the registration form again" }, 400);
     await env.DB.prepare(
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
@@ -920,7 +919,7 @@ async function handle(request, env) {
          pass_hash=excluded.pass_hash, pass_salt=excluded.pass_salt`
     ).bind(pl.email || email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
            pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
-           passHash, salt).run();
+           pl.passHash, pl.passSalt).run();
 
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
     return json({ ok: true, status: "approved", message: "Registration complete. You can sign in now." });
@@ -1121,7 +1120,7 @@ async function handle(request, env) {
     return json({
       ok: true,
       user: { email: guser.email, name: guser.name, isAdmin },
-      summary: { ...summary, rows: mine ? [mine] : [] }, mine,
+      summary: isAdmin ? summary : { ...summary, rows: mine ? [mine] : [] }, mine,
       holidays: await allHolidays(env)
     });
   }
@@ -1277,7 +1276,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-16-secfix",
+      version: "2026-12-13-fix2",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
