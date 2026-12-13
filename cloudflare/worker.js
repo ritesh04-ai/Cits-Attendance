@@ -356,6 +356,7 @@ async function assertApproved(env, email) {
     if (!r) return null;                 /* purana record - registration row nahi hai to chhod do */
     const st = String(r.status || "").toLowerCase();
     if (st === "approved") return null;
+    if (st === "deleted") return "This account was deactivated by the admin. Contact the institute to restore it.";
     return "Your registration is " + (st || "not approved") + ". Contact the admin.";
   } catch (e) { return null; }
 }
@@ -448,6 +449,10 @@ async function ensureSessionTables(env) {
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS archive_attendance (
       session TEXT, trainee_id TEXT, email TEXT, name TEXT, date TEXT,
       in_time TEXT, out_time TEXT, status TEXT, source TEXT, archived_at TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS deleted_registrations (
+      email TEXT PRIMARY KEY, name TEXT, cits_no TEXT, mobile TEXT, trade TEXT, gender TEXT,
+      institute TEXT, institute_city TEXT, address TEXT, status TEXT,
+      deleted_at TEXT, deleted_by TEXT, payload TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS archive_registrations (
       session TEXT, email TEXT, name TEXT, cits_no TEXT, mobile TEXT, trade TEXT,
       institute TEXT, status TEXT, created_at TEXT, archived_at TEXT)`)
@@ -876,7 +881,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-17-final", ok: true });
+    return json({ version: "2026-12-18-history", ok: true });
   }
 
   const body = async () => {
@@ -1318,6 +1323,28 @@ async function handle(request, env) {
     return json(Object.assign({ ok: true, dashErr: err }, d));
   }
 
+  if (method === "POST" && p === "/api/my-history") {
+    const b = await body();
+    let guser;
+    try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
+    await ensureSessionTables(env);
+    const r = await env.DB.prepare(
+      "SELECT session, date, in_time, out_time, status FROM archive_attendance WHERE lower(email) = ? ORDER BY date DESC LIMIT 2000"
+    ).bind(String(guser.email).toLowerCase()).all();
+    const rows = r.results || [];
+    const bySession = {};
+    rows.forEach(function (x) {
+      const k = x.session || "previous";
+      if (!bySession[k]) bySession[k] = { session: k, present: 0, absent: 0, leave: 0, days: [] };
+      const st = String(x.status || "").toUpperCase();
+      if (st === "PRESENT") bySession[k].present++;
+      else if (st === "ABSENT") bySession[k].absent++;
+      else if (st === "LEAVE") bySession[k].leave++;
+      bySession[k].days.push({ date: x.date, in: x.in_time || "", out: x.out_time || "", status: st });
+    });
+    return json({ ok: true, history: Object.keys(bySession).sort().reverse().map(function (k) { return bySession[k]; }) });
+  }
+
   if (method === "POST" && p === "/api/my-attendance/save") {
     const b = await body();
     let guser;
@@ -1465,7 +1492,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-17-final",
+      version: "2026-12-18-history",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1585,9 +1612,55 @@ async function handle(request, env) {
     const b = await body();
     const email = String(b.email || "").trim().toLowerCase();
     if (!email) return json({ error: "Email is required" }, 400);
-    const r = await env.DB.prepare("DELETE FROM registrations WHERE email = ?").bind(email).run();
-    if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
-    return json({ ok: true, deleted: email });
+
+    const row = await env.DB.prepare("SELECT * FROM registrations WHERE email = ?").bind(email).first();
+    if (!row) return json({ error: "Registration not found" }, 404);
+
+    /* delete se pehle backup - baad me restore ho sake */
+    await ensureSessionTables(env);
+    const now = new Date().toISOString();
+    try {
+      await env.DB.prepare(
+        `INSERT INTO deleted_registrations
+         (email, name, cits_no, mobile, trade, gender, institute, institute_city, address,
+          status, deleted_at, deleted_by, payload)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(row.email, row.name || "", row.cits_no || "", row.mobile || "", row.trade || "",
+             row.gender || "", row.institute || "", row.institute_city || "", row.address || "",
+             row.status || "", now, "admin", JSON.stringify(row)).run();
+    } catch (e) {
+      return json({ error: "Backup failed, nothing deleted: " + e.message }, 500);
+    }
+
+    /* row delete nahi - status 'deleted' (data safe, login band) */
+    await env.DB.prepare("UPDATE registrations SET status = 'deleted' WHERE email = ?").bind(email).run();
+    return json({ ok: true, deleted: email, message: "Trainee deactivated. Record kept for history." });
+  }
+
+  if (method === "GET" && p === "/api/admin/deleted") {
+    await ensureSessionTables(env);
+    const r = await env.DB.prepare("SELECT email, name, cits_no, institute, deleted_at FROM deleted_registrations ORDER BY deleted_at DESC LIMIT 200").all();
+    return json({ deleted: r.results || [] });
+  }
+
+  if (method === "POST" && p === "/api/admin/restore") {
+    const b = await body();
+    const email = String(b.email || "").trim().toLowerCase();
+    if (!email) return json({ error: "Email is required" }, 400);
+    await ensureSessionTables(env);
+    const d = await env.DB.prepare("SELECT payload FROM deleted_registrations WHERE email = ? ORDER BY deleted_at DESC").bind(email).first();
+    if (!d || !d.payload) return json({ error: "No backup found for this email" }, 404);
+    let row = {};
+    try { row = JSON.parse(d.payload); } catch (e) { return json({ error: "Backup is damaged" }, 500); }
+
+    const cols = Object.keys(row);
+    const vals = cols.map((c) => row[c]);
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO registrations (" + cols.join(",") + ") VALUES (" + cols.map(() => "?").join(",") + ")"
+    ).bind(...vals).run();
+    await env.DB.prepare("UPDATE registrations SET status = 'approved' WHERE email = ?").bind(email).run();
+    await env.DB.prepare("DELETE FROM deleted_registrations WHERE email = ?").bind(email).run();
+    return json({ ok: true, restored: email });
   }
 
   if (method === "POST" && p === "/api/registrations/create") {
