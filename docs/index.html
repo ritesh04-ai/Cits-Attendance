@@ -997,7 +997,8 @@
                   <button type="button" class="linkbtn" onclick="fpMode('mobile')" style="display:none">Use mobile instead</button>
                 </div>
               </div>
-              <div id="fpOtpBox" class="hide" style="margin-top:8px">                <div class="otp-card" id="otpCard-fpOtp">
+              <div id="fpOtpBox" class="hide" style="margin-top:8px">
+                <div class="otp-card" id="otpCard-fpOtp">
                   <div class="otp-title">Enter the code</div>
                   <div class="otp-sub">Enter the 6-digit code sent to your mobile.</div>
                   <div class="otp-boxes" data-target="fpOtp" data-len="6"></div>
@@ -1996,7 +1997,8 @@ function parseAttendanceText(text, fallbackDate){
       const [ih, im] = a.inT.split(":").map(Number);
       let [oh, om] = outT.split(":").map(Number);
       if (oh * 60 + om <= ih * 60 + im && oh * 60 + om < 720){
-        oh = (oh + 12) % 24;        outT = String(oh).padStart(2, "0") + ":" + String(om).padStart(2, "0");
+        oh = (oh + 12) % 24;
+        outT = String(oh).padStart(2, "0") + ":" + String(om).padStart(2, "0");
       }
     }
     return { name: a.name, inTime: a.inT, outTime: outT };
@@ -2592,127 +2594,47 @@ function tdParseText(text){
 
 let OCR_WORKER = null;
 let OCR_READY = null;
-let OCR_WORKER_READY = null;
-let OCR_DIAG_LAST_STATUS = "OCR initialization abhi shuru nahi hua";
-let OCR_DIAG_LAST_ERROR = "";
-let OCR_DIAG_LISTENERS_READY = false;
 let UP_PCT = 0;
 let UP_ERRORS = [];
 let UP_TIMER = null;
-let UP_STAGE = "Files prepare ho rahi hain";
 function startUploadTicker(prefix){
   stopUploadTicker();
-  UP_STAGE = prefix || UP_STAGE;
-  UP_TIMER = setInterval(function(){ tdSetMsg(UP_STAGE + " · " + UP_PCT + "%"); }, 400);
+  UP_TIMER = setInterval(function(){ tdSetMsg(prefix + " · " + UP_PCT + "%"); }, 400);
 }
 function stopUploadTicker(){
   if (UP_TIMER){ clearInterval(UP_TIMER); UP_TIMER = null; }
 }
-function setOcrStage(stage, pct){
-  UP_STAGE = stage;
-  OCR_DIAG_LAST_STATUS = stage;
-  if (typeof pct === "number") UP_PCT = Math.max(0, Math.min(100, Math.round(pct)));
-  tdSetMsg(UP_STAGE + " · " + UP_PCT + "%");
-}
-function getOcrWorker(){
-  if (OCR_WORKER) return Promise.resolve(OCR_WORKER);
-  if (OCR_WORKER_READY) return OCR_WORKER_READY;
-  OCR_WORKER_READY = (async function(){
-    setOcrStage("OCR engine load ho raha hai", 0);
-    if (!OCR_DIAG_LISTENERS_READY){
-      OCR_DIAG_LISTENERS_READY = true;
-      window.addEventListener("securitypolicyviolation", function(ev){
-        OCR_DIAG_LAST_ERROR = "CSP blocked " + ev.blockedURI + " (" + ev.violatedDirective + ")";
-        console.error("OCR CSP violation:", OCR_DIAG_LAST_ERROR);
-        tdSetMsg("Browser security ne OCR resource block kiya: " + OCR_DIAG_LAST_ERROR, "err");
-      });
-      window.addEventListener("error", function(ev){
-        const msg = ev && ev.message ? ev.message : "Browser resource/worker error";
-        if (/worker|wasm|script|importscripts|tesseract/i.test(msg)){
-          OCR_DIAG_LAST_ERROR = msg;
-          console.error("OCR-related browser error:", ev);
-        }
-      });
-      window.addEventListener("unhandledrejection", function(ev){
-        const reason = ev && ev.reason;
-        const msg = reason && reason.message ? reason.message : String(reason || "");
-        if (/worker|wasm|tesseract|fetch|network/i.test(msg)){
-          OCR_DIAG_LAST_ERROR = msg;
-          console.error("OCR-related unhandled rejection:", reason);
-        }
-      });
-    }
-    const T = await loadTesseract();
-    setOcrStage("OCR Worker start ho raha hai", 0);
-    let timedOut = false;
-    let timer = null;
-    const createPromise = T.createWorker("eng", 1, {
-      workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/worker.min.js",
-      workerBlobURL: true,
-      cacheMethod: "write",
-      logger: function(m){
-        if (!m || !m.status) return;
-        OCR_DIAG_LAST_STATUS = m.status + (typeof m.progress === "number" ? " (" + Math.round(m.progress * 100) + "%)" : "");
-        const labels = {
-          "loading tesseract core": "OCR core load ho raha hai",
-          "initializing tesseract": "OCR engine initialize ho raha hai",
-          "loading language traineddata": "English language data download ho raha hai",
-          "initializing api": "OCR API taiyar ho rahi hai"
-        };
-        if (m.status === "recognizing text" && typeof m.progress === "number") setOcrStage(UP_STAGE, m.progress * 100);
-        else setOcrStage(labels[m.status] || ("OCR: " + m.status), UP_PCT);
-      },
-      errorHandler: function(err){
-        const detail = err && err.message ? err.message : String(err || "Unknown worker error");
-        OCR_DIAG_LAST_ERROR = detail;
-        console.error("Tesseract worker error:", err);
-        tdSetMsg("OCR Worker error: " + detail, "err");
-      }
-    }, {
-      tessedit_pageseg_mode: "6",
-      load_system_dawg: "0",
-      load_freq_dawg: "0",
-      preserve_interword_spaces: "1"
-    }).then(function(worker){
-      if (timedOut){ try { worker.terminate(); } catch(e){}; throw new Error("OCR Worker timeout ke baad late start hua; page refresh karke dobara try karein."); }
-      return worker;
-    });
-    const timeoutPromise = new Promise(function(resolve, reject){
-      timer = setTimeout(function(){
-        timedOut = true;
-        const diag = "Last OCR stage: " + OCR_DIAG_LAST_STATUS + (OCR_DIAG_LAST_ERROR ? " | Last browser/worker error: " + OCR_DIAG_LAST_ERROR : " | Browser/worker error event record nahi hua.");
-        reject(new Error("OCR Worker initialization timeout: 90 seconds tak ready nahi hua. " + diag));
-      }, 90000);
-    });
-    try{
-      OCR_WORKER = await Promise.race([createPromise, timeoutPromise]);
-      setOcrStage("OCR Worker ready", 100);
-      return OCR_WORKER;
-    }finally{ if (timer) clearTimeout(timer); }
-  })().catch(function(err){
-    OCR_WORKER = null;
-    OCR_WORKER_READY = null;
-    OCR_READY = null;
-    const detail = err && err.message ? err.message : String(err || "Unknown OCR error");
-    OCR_DIAG_LAST_ERROR = detail;
-    console.error("OCR initialization failed:", err);
-    setOcrStage("OCR start fail: " + detail.slice(0, 180), 0);
-    tdSetMsg("OCR start fail: " + detail, "err");
-    throw new Error(detail);
-  });
-  OCR_READY = OCR_WORKER_READY;
-  return OCR_WORKER_READY;
-}
+
+
 
 /* dashboard khulte hi OCR engine background me taiyar karo */
 function preloadOcr(){
-  if (OCR_WORKER) return Promise.resolve(OCR_WORKER);
-  return getOcrWorker().catch(function(err){
-    const detail = err && err.message ? err.message : String(err || "Unknown OCR error");
-    console.error("OCR preload failed:", err);
-    tdSetMsg("OCR preload fail: " + detail, "err");
-    return null;
-  });
+  if (OCR_WORKER || OCR_READY) return OCR_READY;
+  OCR_READY = (async function(){
+    try{
+      await loadTesseract();
+      if (!OCR_WORKER){
+        tdSetMsg("Loading the OCR engine (first time only)...");
+        const mkWorker = Tesseract.createWorker("eng", 1, {
+          tessedit_pageseg_mode: "6",
+          load_system_dawg: "0",
+          load_freq_dawg: "0",
+          preserve_interword_spaces: "1",
+          logger: function(m){
+            if (m && m.status === "recognizing text" && typeof m.progress === "number"){
+              UP_PCT = Math.round(m.progress * 100);
+            }
+          }
+        });
+      }
+    }catch(e){
+      OCR_READY = null;          /* agli baar phir try karega */
+      window.__ocrLoading = false;
+      OCR_WORKER = null;
+    }
+    return OCR_WORKER;
+  })();
+  return OCR_READY;
 }
 
 
@@ -2810,7 +2732,30 @@ function tdFile(ev){
 
   (async function(){
     try{
-      const worker = await getOcrWorker();
+      await loadTesseract();
+      /* preload pehle se chal raha ho to usi ko wait karo - dobara load na ho */
+      if (!OCR_WORKER && OCR_READY){
+        tdSetMsg("Preparing the OCR engine...");
+        try { await OCR_READY; } catch(e){}
+      }
+      if (!OCR_WORKER){
+        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
+          tessedit_pageseg_mode: "6",
+          load_system_dawg: "0",
+          load_freq_dawg: "0",
+          preserve_interword_spaces: "1",
+          logger: function(m){
+            if (m && m.status === "recognizing text" && typeof m.progress === "number"){
+              UP_PCT = Math.round(m.progress * 100);
+            }
+          }
+        });
+        OCR_WORKER = await Promise.race([
+          mkWorker,
+          new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("The OCR engine took too long to start.")); }, 25000); })
+        ]);
+      }
+      const worker = OCR_WORKER;
       UP_PCT = Math.max(UP_PCT, 0);
       if (pdfFiles.length){
         const pdfjs = await loadPdfJs();
@@ -2864,7 +2809,8 @@ function tdFile(ev){
       }
       /* worker reuse ke liye chhod do */
     }catch(e){
-      tdSetMsg("OCR failed: " + (e.message || e) + " - try CSV / XML instead.", "err");
+      stopUploadTicker();
+      tdSetMsg("OCR could not start on this device: " + (e.message || e) + " Please use CSV / XML / Excel instead - it is instant.", "err");
       imgFiles.forEach(function(){ tick(); });
     }
   })();
@@ -2995,7 +2941,8 @@ function showPreview(rows){
   box.classList.remove("hide");
 }
 
-async function tdSave(){  if (!TD.rows.length) return;
+async function tdSave(){
+  if (!TD.rows.length) return;
   const btn = $("tdSaveBtn");
   if (btn) btn.disabled = true;
   tdSetMsg("Saving...");
