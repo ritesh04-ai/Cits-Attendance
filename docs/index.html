@@ -378,7 +378,7 @@
     border-bottom:1.5px solid rgba(15,76,129,.22);padding:14px 0 4px;
     font-family:inherit;font-size:15.5px;font-weight:500;color:#12212E;transition:border-color .3s ease;
   }
-  .input-box input:focus,.input-box input:not(:placeholder-shown){border-bottom-color:#0F4C81}
+  .input-box input:focus,.input-box input:not(:placeholder-shown){border-bottom-color:#0F4C81;padding-top:14px}
   .input-box label{
     position:absolute;top:54%;left:0;transform:translateY(-50%);font-size:15px;font-weight:500;
     color:#5B6B7A;pointer-events:none;
@@ -775,6 +775,10 @@
   @media(max-width:820px){
     .border-shell{max-width:520px}
     .auth-card{height:calc(100vh - 130px);min-height:600px;max-height:820px}
+    .auth-card.fp-open{
+      height:calc(100vh - 96px) !important;min-height:640px !important;max-height:none !important;
+    }
+    .auth-card.fp-open .form-box.login{padding-bottom:34px !important}
     .form-box.login,.form-box.register{justify-content:flex-start !important}
 
     /* navy curved banner - desktop jaisa look */
@@ -2093,9 +2097,12 @@ function togglePwMode(){
 function toggleForgot(){
   $("forgotBox").classList.toggle("hide");
   $("fpMsg").textContent = "";
+  const open = !$("forgotBox").classList.contains("hide");
   try{
-    if (!$("forgotBox").classList.contains("hide")) fpMode("email");
+    const card = document.querySelector(".auth-card");
+    if (card) card.classList.toggle("fp-open", open);
   }catch(e){}
+  try{ if (open) fpMode("email"); }catch(e){}
 }
 
 async function passwordLogin(){
