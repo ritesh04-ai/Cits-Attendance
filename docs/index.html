@@ -2623,7 +2623,7 @@ async function getOcrWorker(){
   try{
     OCR_WORKER = await T.createWorker("eng", 1, {
       workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/worker.min.js",
-      workerBlobURL: false,
+      workerBlobURL: true,
       cacheMethod: "write",
       logger: function(m){
         if (!m) return;
