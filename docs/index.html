@@ -446,6 +446,11 @@
   .reg-scroll::-webkit-scrollbar{width:6px}
   .reg-scroll::-webkit-scrollbar-thumb{background:rgba(15,76,129,.25);border-radius:99px}
   .rg-mini{font-size:12px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:#0F4C81;margin:18px 0 3px}
+  .sel-label{
+    position:absolute;top:-1px;left:0;font-size:13px;font-weight:600;color:var(--muted);
+    letter-spacing:.1px;pointer-events:none;
+  }
+  .input-box select{padding-top:16px !important}
   .rg-two{display:grid;grid-template-columns:1fr;gap:0}
   .auth-card select{
     width:100%;height:100%;background:transparent;border:none;outline:none;
@@ -584,6 +589,33 @@
   [data-theme="dark"] .otp-card{background:#16222F}
   [data-theme="dark"] .td-msg{color:var(--muted)}
   [data-theme="dark"] .holiday-card,[data-theme="dark"] .hcard{background:var(--white);border-color:var(--line)}
+  .info-strip{margin-top:18px;text-align:center}
+  .step3{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .step3 .s{display:flex;align-items:center;gap:7px;background:var(--white);border:1px solid var(--line);border-radius:11px;padding:8px 12px}
+  .step3 .s b{width:20px;height:20px;border-radius:50%;background:var(--navy-2);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .step3 .s span{font-size:12.5px;font-weight:600;color:var(--ink)}
+  .live-line{margin-top:10px;font-size:12.5px;color:var(--muted);font-weight:600}
+  [data-theme="dark"] .step3 .s{background:#16222F;border-color:#2E4358}
+  [data-theme="dark"] .step3 .s span{color:#DCE9F4}
+  [data-theme="dark"] .live-line{color:#AFC6D8}
+  .a2hs{position:fixed;left:10px;right:10px;bottom:12px;z-index:70;display:flex;align-items:center;gap:10px;
+        background:var(--white);border:1px solid var(--line);border-radius:14px;padding:10px 12px;
+        box-shadow:0 10px 30px rgba(0,0,0,.18)}
+  .a2hs-txt b{display:block;font-size:13px;color:var(--ink)}
+  .a2hs-txt span{display:block;font-size:11.5px;color:var(--muted)}
+  .a2hs-btn{margin-left:auto;border:0;background:var(--navy-2);color:#fff;font-family:inherit;font-size:12.5px;
+            font-weight:800;padding:9px 14px;border-radius:10px;cursor:pointer}
+  .a2hs-x{background:none;border:0;font-size:20px;color:var(--muted);cursor:pointer;padding:0 2px}
+  [data-theme="dark"] .a2hs{background:#16222F;border-color:#2E4358}
+  [data-theme="dark"] .a2hs-txt b{color:#EAF3FB}
+  .mini-foot{margin-top:26px;padding:18px 0 26px;border-top:1px solid var(--line);text-align:center}
+  .foot-link{background:none;border:0;font-family:inherit;font-size:12.5px;font-weight:700;color:var(--navy-2);
+             text-decoration:none;cursor:pointer;padding:4px 6px}
+  .foot-link:hover{text-decoration:underline}
+  .dot{color:var(--muted);margin:0 2px}
+  .foot-note{margin-top:6px;font-size:11.5px;color:var(--muted)}
+  [data-theme="dark"] .foot-link{color:#8FC4F0}
+  [data-theme="dark"] .foot-note{color:#AFC6D8}
   .info-tabs{display:flex;gap:6px;margin-left:14px;flex-wrap:wrap}
   .info-btn{display:none}
   .info-tabs button{
@@ -609,6 +641,35 @@
   }
   .info-switch button:hover{border-color:var(--navy-2);color:var(--navy-2)}
   [data-theme="dark"] .info-switch button{background:#16222F;border-color:#2E4358;color:#CFE0EE}
+  .faq{border-bottom:1px solid var(--line);padding:0}
+  .faq:last-of-type{border-bottom:0}
+  .faq summary{
+    list-style:none;cursor:pointer;padding:12px 26px 12px 0;position:relative;
+    font-size:13.5px;font-weight:700;color:var(--navy-2);
+  }
+  .faq summary::-webkit-details-marker{display:none}
+  .faq summary::after{
+    content:"";position:absolute;right:4px;top:16px;width:8px;height:8px;
+    border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);
+    transform:rotate(45deg);transition:transform .2s ease;
+  }
+  .faq[open] summary::after{transform:rotate(-135deg)}
+  .faq p{margin:0 0 12px;padding-left:0;color:var(--muted);font-size:13px;line-height:1.6}
+  [data-theme="dark"] .faq summary{color:#8FC4F0}
+  [data-theme="dark"] .faq p{color:#B9CBDD}
+  [data-theme="dark"] .faq{border-color:#2E4358}
+  .info-body h4{
+    margin:16px 0 4px;font-size:14px;color:var(--navy-2);font-weight:800;
+    padding-left:20px;position:relative;
+  }
+  .info-body h4::before{
+    content:"Q";position:absolute;left:0;top:0;width:15px;height:15px;border-radius:4px;
+    background:var(--navy-2);color:#fff;font-size:9px;font-weight:800;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .info-body p{margin:0 0 6px;padding-left:20px;color:var(--muted);font-size:13.5px;line-height:1.6}
+  [data-theme="dark"] .info-body p{color:#B9CBDD}
+  [data-theme="dark"] .info-body h4::before{background:#1A6AAE}
   .info-body{font-size:14px;color:var(--ink);line-height:1.6}
   .info-body h4{margin:14px 0 6px;font-size:14.5px;color:var(--navy-2)}
   [data-theme="dark"] .info-body h4{color:#8FC4F0}
@@ -807,7 +868,6 @@
           <!-- ================= LOGIN ================= -->
           <section class="form-box login" aria-label="Sign in">
             <h1 class="form-title">Sign In</h1>
-            <p class="form-sub">Email or mobile, and the password you set at registration.</p>
 
             <div class="input-box">
               <input id="pwId" placeholder=" " autocomplete="username">
@@ -925,7 +985,7 @@
           <!-- ================= REGISTER ================= -->
           <section class="form-box register" aria-label="Create account">
             <h1 class="form-title">Register</h1>
-            <p class="form-sub">Fill this once. Mobile and email are verified, then the admin approves you.</p>
+            <p class="form-sub">Fill this once. Your email is verified with a one-time code, then you can sign in.</p>
 
             <div class="reg-scroll">
 <div class="input-box">
@@ -938,7 +998,7 @@
                   <option value="">Gender</option>
                   <option>Male</option><option>Female</option><option>Other</option>
                 </select>
-                <label for="rgGender" style="position:absolute;top:-2px;left:0;font-size:11px;color:var(--muted)">Gender</label>
+                <label for="rgGender" class="sel-label">Gender</label>
               </div>
 
 <div class="input-box">
@@ -956,7 +1016,7 @@
                     <option value="">Trade</option>
                     <option>Aeronautical Structure & Equipment Fitter</option><option>Architectural Draughtsman</option><option>Catering & Hospitality</option><option>Computer Aided Embroidery and Designing</option><option>Computer Hardware & Network Maintenance</option><option>Computer Software Applications</option><option>Cosmetology</option><option>Desktop Publishing Operator</option><option>Draughtsman Civil</option><option>Draughtsman (Mechanical)</option><option>Dress Making</option><option>Electrician</option><option>Electrician - Power Distribution</option><option>Electronics Mechanic</option><option>Fashion Design and Technology</option><option>Fitter</option><option>Foundryman</option><option>Fruits & Vegetables Processing</option><option>Information Technology</option><option>Instrument Mechanic</option><option>Interior Design & Decoration</option><option>Machinist & Operator Advance Machine Tool</option><option>Machinist Grinder</option><option>Mechanic Agricultural Machinery</option><option>Mechanic Diesel</option><option>Mechanic Machine Tool Maintenance</option><option>Mechanic Motor Vehicle</option><option>Mechanic Refrigeration & Air-conditioning</option><option>Mechanic Tractor</option><option>Office Management</option><option>Painting Technology</option><option>Plumber</option><option>Reading of Drawing and Arithmetic</option><option>Secretarial Practice (Hindi)</option><option>Sewing Technology</option><option>Sheet Metal Worker</option><option>Surface Ornamentation Techniques</option><option>Surveyor</option><option>Tool and Die Maker</option><option>Turner</option><option>Welder</option><option>Wood Work Technician</option>
                   </select>
-                <label for="rgTrade" style="position:absolute;top:-2px;left:0;font-size:11px;color:var(--muted)">Trade</label>
+                <label for="rgTrade" class="sel-label">Trade</label>
               </div>
 
 <div class="input-box">
@@ -970,7 +1030,7 @@
                   <optgroup label="NSTI - General (co-ed)"><option>NSTI Bengaluru (Yeshwanthpur)</option><option>NSTI Bhubaneswar</option><option>NSTI Calicut</option><option>NSTI Chennai (Guindy)</option><option>NSTI Dehradun</option><option>NSTI Haldwani</option><option>NSTI Kolkata (Howrah)</option><option>NSTI(R) Ramanthapur, Hyderabad</option><option>NSTI(V) Vidyanagar, Hyderabad</option><option>NSTI Jamshedpur</option><option>NSTI Jodhpur</option><option>NSTI Kanpur</option><option>NSTI Ludhiana</option><option>NSTI Mumbai (Sion)</option><option>NSTI Chennai Extension Centre, Puducherry</option></optgroup><optgroup label="NSTI for Women (W)"><option>NSTI(W) Agartala</option><option>NSTI(W) Allahabad</option><option>NSTI(W) Bangalore (Hosur Road)</option><option>NSTI(W) Goa (Farmagudi)</option><option>NSTI(W) Hyderabad</option><option>NSTI(W) Indore</option><option>NSTI(W) Jaipur</option><option>NSTI(W) Jammu</option><option>NSTI(W) Kolkata (Salt Lake)</option><option>NSTI(W) Mumbai (Dadar)</option><option>NSTI(W) Noida</option><option>NSTI(W) Panipat</option><option>NSTI(W) Patna</option><option>NSTI(W) Rajpura</option><option>NSTI(W) Shimla</option><option>NSTI(W) Trichy</option><option>NSTI(W) Thiruvananthapuram</option><option>NSTI(W) Tura</option><option>NSTI(W) Vadodara</option></optgroup>
                   <option value="Other">Other (IToT / not listed)</option>
                 </select>
-                <label for="rgInstitute" style="position:absolute;top:-2px;left:0;font-size:11px;color:var(--muted)">NSTI / Institute</label>
+                <label for="rgInstitute" class="sel-label">NSTI / Institute</label>
               </div>
 
 <div class="input-box hide" id="rgInstituteOtherBox">
@@ -1081,6 +1141,14 @@
         </div>
       </div>
     </div>
+    <div class="info-strip" id="infoStrip">
+      <div class="step3">
+        <div class="s"><b>1</b><span>Register with your email</span></div>
+        <div class="s"><b>2</b><span>Upload attendance</span></div>
+        <div class="s"><b>3</b><span>See your percentage</span></div>
+      </div>
+      <div class="live-line" id="liveLine"></div>
+    </div>
     <div id="portalData" class="hide" style="text-align:left"></div>
 
 
@@ -1118,6 +1186,15 @@
     <div class="hint hide" id="setupHint"><button class="linkbtn" onclick="toggleSettings()">Server settings</button></div>
   </div>
 </section>
+
+<footer class="mini-foot">
+  <div class="wrap">
+    <button type="button" class="foot-link" onclick="openInfo('help')">Help / FAQ</button>
+    <span class="dot">·</span>
+    <a class="foot-link" href="PRIVACY.md" target="_blank" rel="noopener">Privacy</a>
+    <div class="foot-note">CITS Attendance — NSTI trainees</div>
+  </div>
+</footer>
 
 
 
@@ -1499,6 +1576,47 @@ async function regVerifyMobileOtp(){
 
 
 let MOBILE_OTP_ON = false;
+
+async function loadPublicStats(){
+  const el = $("liveLine");
+  if (!el) return;
+  try{
+    const r = await fetch(CONFIG.server + "/api/public-stats");
+    const d = await r.json();
+    if (!r.ok) return;
+    const parts = [];
+    if (d.trainees) parts.push(d.trainees + " trainees");
+    if (d.records) parts.push(d.records + " attendance records");
+    if (d.session) parts.push("Session " + d.session);
+    if (parts.length) el.textContent = parts.join(" · ");
+  }catch(e){}
+}
+
+let A2HS_DEFERRED = null;
+window.addEventListener("beforeinstallprompt", function(e){
+  e.preventDefault();
+  A2HS_DEFERRED = e;
+  try{
+    if (!localStorage.getItem("cits_a2hs_done")) setTimeout(function(){ $("a2hs").classList.remove("hide"); }, 3500);
+  }catch(err){}
+});
+
+function hideA2hs(){
+  const b = $("a2hs"); if (b) b.classList.add("hide");
+  try{ localStorage.setItem("cits_a2hs_done", "1"); }catch(e){}
+}
+
+async function doInstall(){
+  if (A2HS_DEFERRED){
+    A2HS_DEFERRED.prompt();
+    try{ await A2HS_DEFERRED.userChoice; }catch(e){}
+    A2HS_DEFERRED = null;
+    hideA2hs();
+  } else {
+    hideA2hs();
+  }
+}
+
 async function loadRegConfig(){
   try{
     const r = await fetch(CONFIG.server + "/api/config");
@@ -2083,6 +2201,18 @@ const INFO = {
       "<li>Monday to Friday working days, weekends shown as WEEKEND</li>" +
       "<li>CNDGT holidays shown as HOLIDAY, never counted absent</li>" +
       "<li>Leave allowance calculated from the session dates</li></ul>"
+  },
+  help: {
+    title: "Help / FAQ",
+    html: "<p style='padding-left:0;margin-bottom:10px'>Tap a question to see the answer.</p>" +
+      "<details class='faq'><summary>" + "How do I register?" + "</summary><p>Tap Sign Up, fill your name, gender, mobile, email, trade, CITS number and institute, set a password, then press <b>Send OTP to email</b>. Enter the 6-digit code and you are done.</p></details>" +
+      "<details class='faq'><summary>" + "I forgot my password" + "</summary><p>Tap <b>Forgot password?</b> under Sign In. You can reset it with a mobile OTP or an email OTP.</p></details>" +
+      "<details class='faq'><summary>" + "How do I add my attendance?" + "</summary><p>Open your dashboard, press <b>Choose screenshot / XML</b>, pick the screenshot (or a CSV, XML or PDF), check the preview, then press <b>Save</b>.</p></details>" +
+      "<details class='faq'><summary>" + "Why is 80% important?" + "</summary><p>NSTI requires 80% attendance. If you keep 80% or above, you can appear in the All India Trade Test (AITT).</p></details>" +
+      "<details class='faq'><summary>" + "My percentage looks lower than the DGT portal" + "</summary><p>The dashboard shows two numbers: the NSTI rule (holidays excluded) and the DGT style (holidays counted as absent). Both are shown so you can compare.</p></details>" +
+      "<details class='faq'><summary>" + "The screenshot is not being read" + "</summary><p>Take a clear screenshot (not a photo), keep the date column visible, or upload a CSV / XML instead. CSV is the fastest and most accurate.</p></details>" +
+      "<details class='faq'><summary>" + "When will mobile OTP work?" + "</summary><p>Mobile OTP needs the SMS service to be enabled by the institute. Until then, register and sign in with your email and password.</p></details>" +
+      "<details class='faq'><summary>" + "Who can see my data?" + "</summary><p>Only you and the institute admin. Your screenshot never leaves your phone - only the date, in time, out time and status are saved.</p></details>"
   },
   how: {
     title: "How it works",
@@ -3056,6 +3186,11 @@ window.toggleInstituteOther = function(){
     </div>
     <div id="infoBody" class="info-body"></div>
   </div>
+</div>
+<div id="a2hs" class="a2hs hide">
+  <div class="a2hs-txt"><b>Add to Home screen</b><span>Open it like an app, one tap</span></div>
+  <button type="button" class="a2hs-btn" onclick="doInstall()">Add</button>
+  <button type="button" class="a2hs-x" onclick="hideA2hs()" aria-label="Close">&times;</button>
 </div>
 </body>
 </html>
