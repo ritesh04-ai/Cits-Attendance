@@ -446,7 +446,7 @@
   .reg-scroll::-webkit-scrollbar{width:6px}
   .reg-scroll::-webkit-scrollbar-thumb{background:rgba(15,76,129,.25);border-radius:99px}
   .rg-mini{font-size:12px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:#0F4C81;margin:18px 0 3px}
-  .rg-two{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+  .rg-two{display:grid;grid-template-columns:1fr;gap:0}
   .auth-card select{
     width:100%;height:100%;background:transparent;border:none;outline:none;
     border-bottom:1.5px solid rgba(15,76,129,.22);padding:14px 0 4px;
@@ -928,51 +928,52 @@
             <p class="form-sub">Fill this once. Mobile and email are verified, then the admin approves you.</p>
 
             <div class="reg-scroll">
-              <div class="rg-two">
-                <div class="input-box">
-                  <input id="rgName" placeholder=" ">
-                  <label for="rgName">Full name</label>
-                </div>
-                <div class="input-box">
-                  <select id="rgGender">
-                    <option value="">Gender</option>
-                    <option>Male</option><option>Female</option><option>Other</option>
-                  </select>
-                </div>
+<div class="input-box">
+                <input id="rgName" placeholder=" ">
+                <label for="rgName">Full name</label>
               </div>
 
-              <div class="rg-two">
-                <div class="input-box">
-                  <input id="rgCits" placeholder=" ">
-                  <label for="rgCits">CITS registration no.</label>
-                </div>
-                <div class="input-box">
-                  <select id="rgTrade">
+<div class="input-box">
+                <select id="rgGender">
+                  <option value="">Gender</option>
+                  <option>Male</option><option>Female</option><option>Other</option>
+                </select>
+                <label for="rgGender" style="position:absolute;top:-2px;left:0;font-size:11px;color:var(--muted)">Gender</label>
+              </div>
+
+<div class="input-box">
+                <input id="rgMobile" type="tel" inputmode="numeric" placeholder=" ">
+                <label for="rgMobile">Mobile number</label>
+              </div>
+
+<div class="input-box">
+                <input id="rgEmail" type="email" placeholder=" ">
+                <label for="rgEmail">Email</label>
+              </div>
+
+<div class="input-box">
+                <select id="rgTrade">
                     <option value="">Trade</option>
                     <option>Aeronautical Structure & Equipment Fitter</option><option>Architectural Draughtsman</option><option>Catering & Hospitality</option><option>Computer Aided Embroidery and Designing</option><option>Computer Hardware & Network Maintenance</option><option>Computer Software Applications</option><option>Cosmetology</option><option>Desktop Publishing Operator</option><option>Draughtsman Civil</option><option>Draughtsman (Mechanical)</option><option>Dress Making</option><option>Electrician</option><option>Electrician - Power Distribution</option><option>Electronics Mechanic</option><option>Fashion Design and Technology</option><option>Fitter</option><option>Foundryman</option><option>Fruits & Vegetables Processing</option><option>Information Technology</option><option>Instrument Mechanic</option><option>Interior Design & Decoration</option><option>Machinist & Operator Advance Machine Tool</option><option>Machinist Grinder</option><option>Mechanic Agricultural Machinery</option><option>Mechanic Diesel</option><option>Mechanic Machine Tool Maintenance</option><option>Mechanic Motor Vehicle</option><option>Mechanic Refrigeration & Air-conditioning</option><option>Mechanic Tractor</option><option>Office Management</option><option>Painting Technology</option><option>Plumber</option><option>Reading of Drawing and Arithmetic</option><option>Secretarial Practice (Hindi)</option><option>Sewing Technology</option><option>Sheet Metal Worker</option><option>Surface Ornamentation Techniques</option><option>Surveyor</option><option>Tool and Die Maker</option><option>Turner</option><option>Welder</option><option>Wood Work Technician</option>
                   </select>
-                </div>
+                <label for="rgTrade" style="position:absolute;top:-2px;left:0;font-size:11px;color:var(--muted)">Trade</label>
               </div>
 
-              <div class="rg-two">
-                <div class="input-box">
-                  <input id="rgMobile" type="tel" inputmode="numeric" placeholder=" ">
-                  <label for="rgMobile">Mobile number</label>
-                </div>
-                <div class="input-box">
-                  <input id="rgEmail" type="email" placeholder=" ">
-                  <label for="rgEmail">Email</label>
-                </div>
+<div class="input-box">
+                <input id="rgCits" placeholder=" ">
+                <label for="rgCits">CITS registration no.</label>
               </div>
 
-              <div class="input-box">
+<div class="input-box">
                 <select id="rgInstitute" onchange="toggleInstituteOther()">
                   <option value="">NSTI / Institute</option>
                   <optgroup label="NSTI - General (co-ed)"><option>NSTI Bengaluru (Yeshwanthpur)</option><option>NSTI Bhubaneswar</option><option>NSTI Calicut</option><option>NSTI Chennai (Guindy)</option><option>NSTI Dehradun</option><option>NSTI Haldwani</option><option>NSTI Kolkata (Howrah)</option><option>NSTI(R) Ramanthapur, Hyderabad</option><option>NSTI(V) Vidyanagar, Hyderabad</option><option>NSTI Jamshedpur</option><option>NSTI Jodhpur</option><option>NSTI Kanpur</option><option>NSTI Ludhiana</option><option>NSTI Mumbai (Sion)</option><option>NSTI Chennai Extension Centre, Puducherry</option></optgroup><optgroup label="NSTI for Women (W)"><option>NSTI(W) Agartala</option><option>NSTI(W) Allahabad</option><option>NSTI(W) Bangalore (Hosur Road)</option><option>NSTI(W) Goa (Farmagudi)</option><option>NSTI(W) Hyderabad</option><option>NSTI(W) Indore</option><option>NSTI(W) Jaipur</option><option>NSTI(W) Jammu</option><option>NSTI(W) Kolkata (Salt Lake)</option><option>NSTI(W) Mumbai (Dadar)</option><option>NSTI(W) Noida</option><option>NSTI(W) Panipat</option><option>NSTI(W) Patna</option><option>NSTI(W) Rajpura</option><option>NSTI(W) Shimla</option><option>NSTI(W) Trichy</option><option>NSTI(W) Thiruvananthapuram</option><option>NSTI(W) Tura</option><option>NSTI(W) Vadodara</option></optgroup>
                   <option value="Other">Other (IToT / not listed)</option>
                 </select>
+                <label for="rgInstitute" style="position:absolute;top:-2px;left:0;font-size:11px;color:var(--muted)">NSTI / Institute</label>
               </div>
-              <div class="input-box hide" id="rgInstituteOtherBox">
+
+<div class="input-box hide" id="rgInstituteOtherBox">
                 <input id="rgInstituteOther" placeholder=" ">
                 <label for="rgInstituteOther">Institute name</label>
               </div>
