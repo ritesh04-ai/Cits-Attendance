@@ -49,7 +49,7 @@
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.6;
+  body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);line-height:1.6;
        font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
        -webkit-font-smoothing:antialiased}
   h1,h2,h3{margin:0;line-height:1.18;letter-spacing:-.6px}
@@ -339,7 +339,7 @@
     opacity:.95;
   }
   .auth-card{
-    position:relative;width:100%;height:700px;background:#FBFCFE;border-radius:20.5px;
+    position:relative;width:100%;height:clamp(520px, calc(100vh - 300px), 700px);background:#FBFCFE;border-radius:20.5px;
     overflow:hidden;isolation:isolate;
   }
   .curved-shape{
@@ -619,7 +619,20 @@
   .a2hs-x{background:none;border:0;font-size:20px;color:var(--muted);cursor:pointer;padding:0 2px}
   [data-theme="dark"] .a2hs{background:#16222F;border-color:#2E4358}
   [data-theme="dark"] .a2hs-txt b{color:#EAF3FB}
-  .mini-foot{margin-top:26px;padding:18px 0 26px;border-top:1px solid var(--line);text-align:center}
+  @media(min-width:821px){
+    .nav{height:76px;gap:22px}
+    .brand{font-size:17px}
+    .brand img{width:38px;height:38px;border-radius:10px}
+    .info-tabs{margin-left:26px;gap:4px}
+    .info-tabs button{font-size:14px;padding:8px 13px;border-radius:10px}
+    .theme-btn{width:40px;height:40px}
+    .nav .btn-ghost,.nav .btn-solid{font-size:14px;padding:10px 20px}
+    .auth-wrap{padding-top:8px}
+    .info-strip{margin-top:22px}
+    .step3 .s{padding:9px 14px}
+    .step3 .s span{font-size:12.5px}
+  }
+  .mini-foot{margin-top:auto;padding:20px 0 26px;border-top:1px solid var(--line);text-align:center}
   .foot-link{background:none;border:0;font-family:inherit;font-size:12.5px;font-weight:700;color:var(--navy-2);
              text-decoration:none;cursor:pointer;padding:4px 6px}
   .foot-link:hover{text-decoration:underline}
@@ -851,6 +864,23 @@
   }
   @media(prefers-reduced-motion:reduce){
     .curved-shape,.curved-shape2,.form-box,.info-content{transition-duration:.01ms !important;transition-delay:0ms !important}
+  }
+
+  /* ===== desktop dashboard (last so it wins) ===== */
+  @media(min-width:821px){
+    .td-stats{grid-template-columns:repeat(4,1fr) !important;gap:12px}
+    .td-sheet{font-size:13px !important;min-width:0 !important}
+    .td-sheet th{font-size:10.5px !important;padding:11px 10px !important}
+    .td-sheet td{padding:10px !important;font-size:13px !important}
+    .td-monthbar{gap:12px}
+    .td-monthbar select{font-size:14px;padding:9px 12px}
+    .td-upload{gap:12px;margin-top:18px}
+    .td-file{font-size:13.5px;padding:11px 18px}
+    .td-save,.td-del{font-size:13.5px;padding:11px 22px}
+    .td-note{font-size:14px}
+    .td-leave-row{font-size:13px}
+    .td-hist-card{padding:12px 16px}
+    .td-preview{font-size:13px}
   }
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
