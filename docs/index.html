@@ -2547,6 +2547,7 @@ function tdParseText(text){
 }
 
 let OCR_WORKER = null;
+let OCR_READY = null;
 let UP_PCT = 0;
 let UP_TIMER = null;
 function startUploadTicker(prefix){
@@ -2561,9 +2562,8 @@ function stopUploadTicker(){
 
 /* dashboard khulte hi OCR engine background me taiyar karo */
 function preloadOcr(){
-  if (OCR_WORKER || window.__ocrLoading) return;
-  window.__ocrLoading = true;
-  (async function(){
+  if (OCR_WORKER || OCR_READY) return OCR_READY;
+  OCR_READY = (async function(){
     try{
       if (!window.Tesseract){
         await new Promise(function(res, rej){
@@ -2587,7 +2587,9 @@ function preloadOcr(){
         });
       }
     }catch(e){ /* chup-chaap fail */ }
+    return OCR_WORKER;
   })();
+  return OCR_READY;
 }
 
 
@@ -2664,13 +2666,21 @@ function tdFile(ev){
           document.head.appendChild(sc);
         });
       }
-      /* worker ek baar banao, phir hamesha reuse - dusri upload turant */
+      /* preload pehle se chal raha ho to usi ko wait karo - dobara load na ho */
+      if (!OCR_WORKER && OCR_READY){
+        try { await OCR_READY; } catch(e){}
+      }
       if (!OCR_WORKER){
         OCR_WORKER = await Tesseract.createWorker("eng", 1, {
           tessedit_pageseg_mode: "6",
           load_system_dawg: "0",
           load_freq_dawg: "0",
-          preserve_interword_spaces: "1"
+          preserve_interword_spaces: "1",
+          logger: function(m){
+            if (m && m.status === "recognizing text" && typeof m.progress === "number"){
+              UP_PCT = Math.round(m.progress * 100);
+            }
+          }
         });
       }
       const worker = OCR_WORKER;
