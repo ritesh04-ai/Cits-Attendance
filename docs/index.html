@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -339,7 +339,7 @@
     opacity:.95;
   }
   .auth-card{
-    position:relative;width:100%;height:clamp(520px, calc(100vh - 300px), 700px);background:#FBFCFE;border-radius:20.5px;
+    position:relative;width:100%;height:clamp(420px, calc(100vh - 340px), 760px);background:#FBFCFE;border-radius:20.5px;
     overflow:hidden;isolation:isolate;
   }
   .curved-shape{
@@ -609,6 +609,7 @@
   [data-theme="dark"] .step3 .s{background:#16222F;border-color:#2E4358}
   [data-theme="dark"] .step3 .s span{color:#DCE9F4}
   [data-theme="dark"] .live-line{color:#AFC6D8}
+  @media(min-width:821px){ .a2hs{display:none !important} }
   .a2hs{position:fixed;left:10px;right:10px;bottom:12px;z-index:70;display:flex;align-items:center;gap:10px;
         background:var(--white);border:1px solid var(--line);border-radius:14px;padding:10px 12px;
         box-shadow:0 10px 30px rgba(0,0,0,.18)}
@@ -881,6 +882,17 @@
     .td-leave-row{font-size:13px}
     .td-hist-card{padding:12px 16px}
     .td-preview{font-size:13px}
+  }
+
+  /* ===== fit any screen ===== */
+  @media(min-width:821px){
+    .auth-wrap{padding:2px 0 0 !important}
+    .info-strip{margin-top:10px}
+    .step3 .s{padding:6px 11px}
+    .mini-foot{margin-top:10px !important;padding:10px 0 12px}
+  }
+  @media(min-height:900px) and (min-width:821px){
+    .auth-card{height:clamp(560px, calc(100vh - 370px), 780px) !important}
   }
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2020,32 +2032,16 @@ function matchTrainee(name){
   return TRAINEES.find((t) => tokens.every((w) => norm(t.name).includes(w))) || null;
 }
 
-let TESS_LOADING = null;
 async function loadTesseract(){
   if (window.Tesseract) return window.Tesseract;
-  if (TESS_LOADING) return TESS_LOADING;
-  const urls = [
-    "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js",
-    "https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"
-  ];
-  TESS_LOADING = (async function(){
-    for (let i = 0; i < urls.length; i++){
-      try{
-        await new Promise(function(res, rej){
-          const sc = document.createElement("script");
-          sc.src = urls[i];
-          sc.onload = res;
-          sc.onerror = function(){ rej(new Error("blocked")); };
-          document.head.appendChild(sc);
-          setTimeout(function(){ rej(new Error("timeout")); }, 20000);
-        });
-        if (window.Tesseract) return window.Tesseract;
-      }catch(e){ /* agla CDN try karo */ }
-    }
-    TESS_LOADING = null;
-    throw new Error("OCR library could not be downloaded. Check your internet and try again.");
-  })();
-  return TESS_LOADING;
+  await new Promise((resolve, reject) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
+    sc.onload = resolve;
+    sc.onerror = () => reject(new Error("OCR library did not load. Check your internet."));
+    document.head.appendChild(sc);
+  });
+  return window.Tesseract;
 }
 
 async function handleScreenshot(file){
@@ -2612,10 +2608,17 @@ function preloadOcr(){
   if (OCR_WORKER || OCR_READY) return OCR_READY;
   OCR_READY = (async function(){
     try{
-      await loadTesseract();
+      if (!window.Tesseract){
+        await new Promise(function(res, rej){
+          const sc = document.createElement("script");
+          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
+          sc.onload = res; sc.onerror = rej;
+          document.head.appendChild(sc);
+        });
+      }
       if (!OCR_WORKER){
         tdSetMsg("Loading the OCR engine (first time only)...");
-        const mkWorker = Tesseract.createWorker("eng", 1, {
+        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
           tessedit_pageseg_mode: "6",
           load_system_dawg: "0",
           load_freq_dawg: "0",
@@ -2627,11 +2630,7 @@ function preloadOcr(){
           }
         });
       }
-    }catch(e){
-      OCR_READY = null;          /* agli baar phir try karega */
-      window.__ocrLoading = false;
-      OCR_WORKER = null;
-    }
+    }catch(e){ /* chup-chaap fail */ }
     return OCR_WORKER;
   })();
   return OCR_READY;
@@ -2732,7 +2731,14 @@ function tdFile(ev){
 
   (async function(){
     try{
-      await loadTesseract();
+      if (!window.Tesseract){
+        await new Promise(function(res, rej){
+          const sc = document.createElement("script");
+          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
+          sc.onload = res; sc.onerror = rej;
+          document.head.appendChild(sc);
+        });
+      }
       /* preload pehle se chal raha ho to usi ko wait karo - dobara load na ho */
       if (!OCR_WORKER && OCR_READY){
         tdSetMsg("Preparing the OCR engine...");
@@ -2750,10 +2756,6 @@ function tdFile(ev){
             }
           }
         });
-        OCR_WORKER = await Promise.race([
-          mkWorker,
-          new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("The OCR engine took too long to start.")); }, 25000); })
-        ]);
       }
       const worker = OCR_WORKER;
       UP_PCT = Math.max(UP_PCT, 0);
@@ -2809,8 +2811,7 @@ function tdFile(ev){
       }
       /* worker reuse ke liye chhod do */
     }catch(e){
-      stopUploadTicker();
-      tdSetMsg("OCR could not start on this device: " + (e.message || e) + " Please use CSV / XML / Excel instead - it is instant.", "err");
+      tdSetMsg("OCR failed: " + (e.message || e) + " - try CSV / XML instead.", "err");
       imgFiles.forEach(function(){ tick(); });
     }
   })();
