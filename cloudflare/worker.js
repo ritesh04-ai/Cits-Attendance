@@ -389,6 +389,22 @@ async function assertApproved(env, email) {
 }
 
 /* admin setting: holiday ko absent ginna hai ya nahi */
+async function getImageOcrMode(env) {
+  try {
+    const r = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("setting:image_ocr").first();
+    if (!r) return true;                 /* default ON */
+    return String(r.value) === "1";
+  } catch (e) { return true; }
+}
+
+async function setImageOcrMode(env, on) {
+  try {
+    await env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind("setting:image_ocr", on ? "1" : "0").run();
+    return true;
+  } catch (e) { return false; }
+}
+
 async function getMobileOtpMode(env) {
   try {
     const r = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("setting:mobile_otp").first();
@@ -941,13 +957,14 @@ async function handle(request, env) {
   if (method === "GET" && p === "/api/config") {
     return json({
       mobileOtpRequired: await getMobileOtpMode(env),
+      imageOcrEnabled: await getImageOcrMode(env),
       session: (await getActiveSession(env)).code || ""
     });
   }
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-20-sechardening", ok: true });
+    return json({ version: "2026-12-21-ocrtoggle", ok: true });
   }
 
   const body = async () => {
@@ -1564,7 +1581,7 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/admin/diag") {
     return json({
-      version: "2026-12-20-sechardening",
+      version: "2026-12-21-ocrtoggle",
       origin: SITE_ORIGIN,
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1621,7 +1638,8 @@ async function handle(request, env) {
   if (method === "GET" && p === "/api/admin/setting") {
     return json({
       holidayAbsent: await getHolidayMode(env),
-      mobileOtpRequired: await getMobileOtpMode(env)
+      mobileOtpRequired: await getMobileOtpMode(env),
+      imageOcrEnabled: await getImageOcrMode(env)
     });
   }
 
@@ -1635,10 +1653,15 @@ async function handle(request, env) {
       const mo = b.mobileOtpRequired === true || b.mobileOtpRequired === "true" || b.mobileOtpRequired === 1;
       await setMobileOtpMode(env, mo);
     }
+    if (b.imageOcrEnabled !== undefined) {
+      const io = b.imageOcrEnabled === true || b.imageOcrEnabled === "true" || b.imageOcrEnabled === 1;
+      await setImageOcrMode(env, io);
+    }
     return json({
       ok: true,
       holidayAbsent: await getHolidayMode(env),
-      mobileOtpRequired: await getMobileOtpMode(env)
+      mobileOtpRequired: await getMobileOtpMode(env),
+      imageOcrEnabled: await getImageOcrMode(env)
     });
   }
 
