@@ -329,7 +329,12 @@
   .auth-wrap{display:flex;justify-content:center;flex-wrap:wrap}
   #portalData{width:100%;flex:1 1 100%;min-width:0;max-width:820px}
   @media(min-width:821px){
-    #portalData{max-width:1120px !important;margin:0 auto}
+    .portal > .wrap{max-width:1320px;padding:0 32px}
+    .portal .auth-wrap{max-width:1120px;margin:0 auto;width:100%}
+    #portalData{max-width:100% !important;margin:0 auto;padding:0}
+  }
+  @media(min-width:1500px){
+    .portal > .wrap{max-width:1560px}
   }
   .border-shell{
     width:100%;max-width:820px;padding:1.5px;border-radius:22px;
@@ -896,6 +901,18 @@
   }
   @media(min-height:900px) and (min-width:821px){
     .auth-card{height:clamp(560px, calc(100vh - 370px), 780px) !important}
+  }
+
+  /* ===== desktop header layout ===== */
+  @media(min-width:821px){
+    .wrap.nav{max-width:1320px;padding:0 32px}
+    .nav{height:76px;gap:10px}
+    .info-tabs{margin-left:34px;margin-right:auto}
+    .nav .theme-btn{margin-left:14px}
+    .nav .btn-ghost,.nav .btn-solid{margin-left:10px}
+  }
+  @media(min-width:1500px){
+    .wrap.nav{max-width:1560px}
   }
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
