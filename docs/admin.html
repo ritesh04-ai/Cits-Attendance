@@ -137,6 +137,10 @@ h2{font-size:14px;margin:16px 0 8px;color:var(--ink);font-weight:800}
         <div class="set-l"><b>Holidays counted as absent</b><span>Off = NSTI rule (holidays excluded). On = DGT style.</span></div>
         <button type="button" class="sw" id="swHoliday" onclick="toggleSetting('holidayAbsent')">OFF</button>
       </div>
+      <div class="set-row">
+        <div class="set-l"><b>Image OCR upload</b><span>On = PNG/JPG upload shown. Off = only PDF, CSV, XML, Excel.</span></div>
+        <button type="button" class="sw" id="swOcr" onclick="toggleSetting('imageOcrEnabled')">ON</button>
+      </div>
       <div class="hint" id="setMsg"></div>
     </div>
   </section>
@@ -249,21 +253,22 @@ window.addEventListener("visibilitychange", function(){
   if (document.visibilityState === "visible" && TOKEN){ startLock(); }
 });
 
-let SETTINGS = { mobileOtpRequired: false, holidayAbsent: false };
+let SETTINGS = { mobileOtpRequired: false, holidayAbsent: false, imageOcrEnabled: true };
 
 async function loadSettings(){
   try{
     const r = await fetch(API + "/api/admin/setting", { headers: { "X-Auth-Token": TOKEN } });
     const d = await r.json();
-    if (r.ok) SETTINGS = { mobileOtpRequired: !!d.mobileOtpRequired, holidayAbsent: !!d.holidayAbsent };
+    if (r.ok) SETTINGS = { mobileOtpRequired: !!d.mobileOtpRequired, holidayAbsent: !!d.holidayAbsent, imageOcrEnabled: d.imageOcrEnabled !== false };
   }catch(e){}
   paintSettings();
 }
 
 function paintSettings(){
-  const m = document.getElementById("swMobile"), h = document.getElementById("swHoliday");
+  const m = document.getElementById("swMobile"), h = document.getElementById("swHoliday"), o = document.getElementById("swOcr");
   if (m){ m.textContent = SETTINGS.mobileOtpRequired ? "ON" : "OFF"; m.classList.toggle("on", SETTINGS.mobileOtpRequired); }
   if (h){ h.textContent = SETTINGS.holidayAbsent ? "ON" : "OFF"; h.classList.toggle("on", SETTINGS.holidayAbsent); }
+  if (o){ o.textContent = SETTINGS.imageOcrEnabled ? "ON" : "OFF"; o.classList.toggle("on", SETTINGS.imageOcrEnabled); }
 }
 
 async function toggleSetting(key){
@@ -281,7 +286,7 @@ async function toggleSetting(key){
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
-    SETTINGS = { mobileOtpRequired: !!d.mobileOtpRequired, holidayAbsent: !!d.holidayAbsent };
+    SETTINGS = { mobileOtpRequired: !!d.mobileOtpRequired, holidayAbsent: !!d.holidayAbsent, imageOcrEnabled: d.imageOcrEnabled !== false };
     paintSettings();
     msg("setMsg", "Saved.");
   }catch(e){

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -1708,6 +1708,13 @@ async function loadRegConfig(){
     const d = await r.json();
     MOBILE_OTP_ON = !!d.mobileOtpRequired;
   }catch(e){ MOBILE_OTP_ON = false; }
+  try{
+    const rr = await fetch(CONFIG.server + "/api/config");
+    const dd = await rr.json();
+    const imgBtn = document.querySelector('[data-img-upload]');
+    if (imgBtn) imgBtn.style.display = (dd.imageOcrEnabled === false) ? "none" : "";
+  }catch(e){}
+
   const step = document.querySelector('.rg-mini[data-mobile-step]');
   const btn = document.querySelector('[data-mobile-btn]');
   const box = $("rgMobileBox");
@@ -2053,16 +2060,32 @@ function matchTrainee(name){
   return TRAINEES.find((t) => tokens.every((w) => norm(t.name).includes(w))) || null;
 }
 
+let TESS_LOADING = null;
 async function loadTesseract(){
   if (window.Tesseract) return window.Tesseract;
-  await new Promise((resolve, reject) => {
-    const sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-    sc.onload = resolve;
-    sc.onerror = () => reject(new Error("OCR library did not load. Check your internet."));
-    document.head.appendChild(sc);
-  });
-  return window.Tesseract;
+  if (TESS_LOADING) return TESS_LOADING;
+  const urls = [
+    "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js",
+    "https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"
+  ];
+  TESS_LOADING = (async function(){
+    for (let i = 0; i < urls.length; i++){
+      try{
+        await new Promise(function(res, rej){
+          const sc = document.createElement("script");
+          sc.src = urls[i];
+          sc.onload = res;
+          sc.onerror = function(){ rej(new Error("blocked")); };
+          document.head.appendChild(sc);
+          setTimeout(function(){ rej(new Error("timeout")); }, 15000);
+        });
+        if (window.Tesseract) return window.Tesseract;
+      }catch(e){ /* agla CDN */ }
+    }
+    TESS_LOADING = null;
+    throw new Error("OCR library could not be downloaded.");
+  })();
+  return TESS_LOADING;
 }
 
 async function handleScreenshot(file){
@@ -2496,7 +2519,7 @@ function renderDash(dash){
       '<div class="td-leave-note">You can take <b>' + (st.safeLeaves || 0) + ' more days</b> off and still keep 80% attendance.</div>' +
     "</div>" +
     '<div class="td-upload">' +
-      '<label class="td-file">PNG / JPG / JPEG<input type="file" accept="image/png,image/jpeg,image/jpg,image/webp,image/*" multiple onchange="tdFile(event)"></label>' +
+      '<label class="td-file" data-img-upload>PNG / JPG / JPEG<input type="file" accept="image/png,image/jpeg,image/jpg,image/webp,image/*" multiple onchange="tdFile(event)"></label>' +
       '<label class="td-file">PDF / CSV / XML<input type="file" accept="application/pdf,.pdf,.csv,.xml,.txt,.xlsx,.xls,text/csv,text/xml,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple onchange="tdFile(event)"></label>' +
       '<button class="td-save" id="tdSaveBtn" onclick="tdSave()" disabled>Save</button>' +
       '<button class="td-del" onclick="tdDeleteMonth()">Delete</button>' +
@@ -2639,7 +2662,7 @@ function preloadOcr(){
       }
       if (!OCR_WORKER){
         tdSetMsg("Loading the OCR engine (first time only)...");
-        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
+        const mk = Tesseract.createWorker("eng", 1, {
           tessedit_pageseg_mode: "6",
           load_system_dawg: "0",
           load_freq_dawg: "0",
@@ -2650,8 +2673,15 @@ function preloadOcr(){
             }
           }
         });
+        OCR_WORKER = await Promise.race([
+          mk,
+          new Promise(function(_, rej){ setTimeout(function(){ rej(new Error("OCR engine took too long to start")); }, 20000); })
+        ]);
       }
-    }catch(e){ /* chup-chaap fail */ }
+    }catch(e){
+      OCR_WORKER = null; OCR_READY = null;
+      throw e;
+    }
     return OCR_WORKER;
   })();
   return OCR_READY;
