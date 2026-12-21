@@ -212,7 +212,7 @@ function hexToBytes(hex) {
   return out;
 }
 
-const PBKDF2_ITER = 210000;   /* 2026 baseline for PBKDF2-SHA256 */
+const PBKDF2_ITER = 100000;   /* Cloudflare Workers WebCrypto max 100000 iterations */
 const PBKDF2_ITER_OLD = 10000; /* purane hashes ke liye */
 
 /* cryptographically secure 6-digit OTP */
