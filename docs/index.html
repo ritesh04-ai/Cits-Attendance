@@ -2712,10 +2712,10 @@ function tdFile(ev){
   const restFiles = files.filter(function(f){ return pdfFiles.indexOf(f) === -1; });
   const xlsFiles = restFiles.filter(function(f){ return /\.xlsx?$/i.test(f.name); });
   const docFiles = restFiles.filter(function(f){ return xlsFiles.indexOf(f) === -1; });
-  const textFiles = docFiles.filter(function(f){ return !isImage(f); });
   const isImage = function(f){
     return /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(f.name || "");
   };
+  const textFiles = docFiles.filter(function(f){ return !isImage(f); });
   const imgFiles = docFiles.filter(isImage);
 
   const allRows = [];
