@@ -45,7 +45,7 @@ Cloudflare Worker  ---->  Cloudflare D1 (SQLite)
 | Database | Cloudflare D1 (SQLite) | Free tier, 5 GB |
 | Phone OTP | Firebase Authentication | 10 SMS/day free, then ~₹1–2 per SMS |
 | Email OTP | Brevo | Free, 300 emails/day |
-| Deploy | GitHub Actions | Free |
+| Deploy | Cloudflare Workers Builds (Git-connected) | Free |
 
 No server to maintain. Cloudflare absorbs traffic spikes and DDoS.
 
@@ -217,11 +217,16 @@ Calendar, 80% target and leave allowance adjust automatically.
 2. Commit — GitHub Pages publishes in 1–2 minutes
 3. Include the external assets: `admin.css`, `admin.js`, `app.css`, `app.js`
 
-### Worker
+### Worker (Cloudflare Workers Builds)
 
-1. GitHub → `cloudflare` folder → upload `worker.js` and `wrangler.toml`
-2. `.github/workflows/deploy-worker.yml` deploys automatically (actions pinned to commit SHAs)
-3. Check `/api/diag` for the new version string and `ok: true`
+1. Worker `citsattendance2` is Git-connected to `ritesh04-ai/Cits-Attendance`, branch `main`.
+2. Build configuration:
+   - Root directory: `cloudflare`
+   - Build command: none
+   - Deploy command: `npx wrangler deploy`
+   - Watch paths: `cloudflare/**` (recommended)
+3. Push to `main` → Cloudflare builds and deploys automatically. Check `/api/diag` for the version string and `ok: true`.
+4. Cloudflare Workers Builds is the single deploy path — no GitHub Actions workflow is used.
 
 ### Secrets (Cloudflare dashboard only — never in the repo)
 
@@ -271,7 +276,6 @@ Backup: Cloudflare → D1 → `cits-attendance-db` → Console → export CSV, o
 ```
 docs/            website, trainee app, admin app, PWA manifests, icons, external CSS/JS
 cloudflare/      worker.js, wrangler.toml, schema.sql
-.github/         GitHub Actions workflows
 app/             Android app source (Kotlin, Compose)
 server/          legacy Node server
 ```

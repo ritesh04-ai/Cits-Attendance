@@ -1052,7 +1052,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-21-ocrtoggle", ok: true });
+    return json({ version: "2026-12-22-builds", ok: true });
   }
 
   const body = async () => {
@@ -1752,7 +1752,7 @@ async function handle(request, env) {
   if (method === "GET" && p === "/api/admin/diag") {
     const cfg = configProblem(env);
     return json({
-      version: "2026-12-21-ocrtoggle",
+      version: "2026-12-22-builds",
       origin: requestOrigin(request, env),
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -2385,7 +2385,7 @@ export default {
           "'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
         res = html(dashboardHtml(nonce), csp);
       } else if (url.pathname.replace(/\/+$/, "") === "/api/diag") {
-        res = json({ version: "2026-12-21-ocrtoggle", ok: !configProblem(env) });
+        res = json({ version: "2026-12-22-builds", ok: !configProblem(env) });
       } else if (configProblem(env)) {
         console.error("Worker config error:", configProblem(env));
         res = json({ error: "Server configuration error" }, 503);
