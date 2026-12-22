@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; frame-ancestors 'none'; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<!-- TODO (CSP hardening): 'unsafe-inline' yahan legacy inline script + onclick handlers ki wajah se hai.
+     GitHub Pages static host per-request nonce inject nahi kar sakta. Strong CSP ke liye:
+     1) Is page ko Worker se serve karo, har request par random nonce generate karo, CSP me
+        script-src 'nonce-<random>' bhejo aur sabhi <script>/<style> tags par wahi nonce lagao; ya
+     2) Inline JS ko external index.js me nikaalo, onclick/onchange attributes ko addEventListener se
+        replace karo (jaise docs/admin.html aur docs/app.html me kiya gaya hai), phir 'unsafe-inline' hatao. -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">

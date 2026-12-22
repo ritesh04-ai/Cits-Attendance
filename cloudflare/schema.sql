@@ -1,5 +1,6 @@
 -- CITS Attendance - D1 schema (normalized)
 -- Run: wrangler d1 execute cits-attendance-db --remote --file=schema.sql
+-- Note: worker runtime me missing tables/columns ensureSessionTables() se bhi ban jate hain.
 
 CREATE TABLE IF NOT EXISTS trainees (
   id           TEXT PRIMARY KEY,
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS attendance (
   out_time    TEXT,
   status      TEXT DEFAULT 'PRESENT',
   leave_days  REAL DEFAULT 0,
-  source      TEXT DEFAULT 'manual',
+  source      TEXT DEFAULT 'manual',   -- manual | admin-import | admin-approved | trainee_pending | trainee
   note        TEXT DEFAULT '',
   updated_at  TEXT
 );
@@ -40,12 +41,14 @@ CREATE TABLE IF NOT EXISTS registrations (
   gender          TEXT DEFAULT '',
   institute       TEXT DEFAULT '',
   institute_city  TEXT DEFAULT '',
-  status          TEXT DEFAULT 'pending',
+  status          TEXT DEFAULT 'pending', -- pending | approved | rejected | deleted
   email_verified  INTEGER DEFAULT 0,
   mobile_verified INTEGER DEFAULT 0,
   via             TEXT DEFAULT 'web',
   created_at      TEXT,
-  reviewed_at     TEXT
+  reviewed_at     TEXT,
+  pass_hash       TEXT,
+  pass_salt       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_reg_status ON registrations(status);
 CREATE INDEX IF NOT EXISTS idx_reg_mobile ON registrations(mobile);
@@ -65,7 +68,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS otp (
   email      TEXT PRIMARY KEY,
-  otp        TEXT NOT NULL,
+  otp        TEXT NOT NULL,             -- HMAC hash, plaintext nahi
   expires_at INTEGER NOT NULL,
   payload    TEXT
 );
@@ -76,8 +79,70 @@ CREATE TABLE IF NOT EXISTS links (
   expires_at INTEGER NOT NULL
 );
 
--- legacy single-document store (migration ke liye)
+-- legacy single-document store (migration / kv-backed rate limits & flags)
 CREATE TABLE IF NOT EXISTS kv (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+-- session lifecycle / archive tables (worker ensureSessionTables bhi banata hai)
+CREATE TABLE IF NOT EXISTS sessions (
+  code          TEXT PRIMARY KEY,
+  start_date    TEXT NOT NULL,
+  end_date      TEXT NOT NULL,
+  archive_after TEXT,
+  active        INTEGER DEFAULT 1,
+  archived_at   TEXT,
+  created_at    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS archive_attendance (
+  session     TEXT,
+  trainee_id  TEXT,
+  email       TEXT,
+  name        TEXT,
+  date        TEXT,
+  in_time     TEXT,
+  out_time    TEXT,
+  status      TEXT,
+  source      TEXT,
+  archived_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS archive_registrations (
+  session     TEXT,
+  email       TEXT,
+  name        TEXT,
+  cits_no     TEXT,
+  mobile      TEXT,
+  trade       TEXT,
+  institute   TEXT,
+  status      TEXT,
+  created_at  TEXT,
+  archived_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS archive_backups (
+  id                  TEXT PRIMARY KEY,
+  session             TEXT,
+  created_at          TEXT,
+  attendance_count    INTEGER,
+  registrations_count INTEGER,
+  payload             TEXT
+);
+
+CREATE TABLE IF NOT EXISTS deleted_registrations (
+  email          TEXT PRIMARY KEY,
+  name           TEXT,
+  cits_no        TEXT,
+  mobile         TEXT,
+  trade          TEXT,
+  gender         TEXT,
+  institute      TEXT,
+  institute_city TEXT,
+  address        TEXT,
+  status         TEXT,
+  deleted_at     TEXT,
+  deleted_by     TEXT,
+  payload        TEXT
 );

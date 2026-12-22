@@ -29,15 +29,47 @@ function todayIso() {
   return new Date().toLocaleDateString("en-CA", { timeZone: IST });
 }
 
-let SITE_ORIGIN = "https://ritesh04-ai.github.io";
+const DEFAULT_SITE_ORIGIN = "https://ritesh04-ai.github.io";
 
-function corsHeaders() {
-  return {
-    "Access-Control-Allow-Origin": SITE_ORIGIN,
+/* Origin allowlist per request - koi mutable global state nahi (race-free) */
+function allowedOrigins(env) {
+  const set = new Set([DEFAULT_SITE_ORIGIN]);
+  if (env.SITE_URL) {
+    try { set.add(new URL(String(env.SITE_URL)).origin); }
+    catch (e) {
+      const t = String(env.SITE_URL).replace(/\/+$/, "");
+      if (t) set.add(t);
+    }
+  }
+  /* localhost sirf explicit opt-in par (production me band) */
+  if (String(env.ALLOW_LOCALHOST || "") === "true") {
+    set.add("http://localhost:8000");
+    set.add("http://127.0.0.1:8000");
+  }
+  return set;
+}
+
+function requestOrigin(request, env) {
+  const o = request.headers.get("Origin");
+  if (!o) return null;
+  return allowedOrigins(env).has(o) ? o : null;
+}
+
+function corsHeaders(origin) {
+  const h = {
     "Vary": "Origin",
     "Access-Control-Allow-Headers": "Content-Type, X-Auth-Token, Authorization",
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS"
   };
+  if (origin) h["Access-Control-Allow-Origin"] = origin;
+  return h;
+}
+
+function withCors(res, origin) {
+  const headers = new Headers(res.headers);
+  headers.set("Vary", "Origin");
+  if (origin) headers.set("Access-Control-Allow-Origin", origin);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: headers });
 }
 
 function secHeaders() {
@@ -54,14 +86,14 @@ function secHeaders() {
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: Object.assign({ "Content-Type": "application/json" }, corsHeaders(), secHeaders())
+    headers: Object.assign({ "Content-Type": "application/json" }, secHeaders())
   });
 }
 
-function html(body) {
-  return new Response(body, {
-    headers: Object.assign({ "Content-Type": "text/html; charset=utf-8" }, corsHeaders())
-  });
+function html(body, csp) {
+  const headers = Object.assign({ "Content-Type": "text/html; charset=utf-8" }, secHeaders());
+  if (csp) headers["Content-Security-Policy"] = csp;
+  return new Response(body, { headers: headers });
 }
 
 function tokenOk(given, expected) {
@@ -81,6 +113,29 @@ function safeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
   return diff === 0;
+}
+
+/* SESSION_SECRET mandatory + APP_TOKEN se alag - fail closed */
+function sessionSecret(env) {
+  const s = String(env.SESSION_SECRET || "");
+  if (s.length < 32) throw new Error("Server SESSION_SECRET is not configured (minimum 32 characters)");
+  if (String(env.APP_TOKEN || "") && s === String(env.APP_TOKEN)) {
+    throw new Error("Server SESSION_SECRET must be different from APP_TOKEN");
+  }
+  return s;
+}
+
+function otpPepper(env) {
+  const p = String(env.OTP_PEPPER || "");
+  if (p.length >= 16) return p;
+  /* dedicated OTP_PEPPER na ho to SESSION_SECRET (domain separated HMAC) */
+  return sessionSecret(env);
+}
+
+function configProblem(env) {
+  try { sessionSecret(env); } catch (e) { return e.message; }
+  if (!String(env.APP_TOKEN || "")) return "Server APP_TOKEN is not configured";
+  return null;
 }
 
 /* ---------- brute force protection (per account, D1 backed) ---------- */
@@ -117,6 +172,13 @@ function adminEmails(env) {
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+}
+
+function maskMobile(v) {
+  const s = String(v || "");
+  if (!s) return "";
+  if (s.length <= 4) return "****";
+  return "X".repeat(s.length - 4) + s.slice(-4);
 }
 
 function isWorkingDay(dateIso, holidaySet) {
@@ -222,17 +284,15 @@ function makeOtp() {
   return String(100000 + (buf[0] % 900000));
 }
 
-/* OTP database me hash ke roop me - plaintext nahi */
-async function otpHash(env, email, otp) {
-  const pepper = String(env.SESSION_SECRET || env.APP_TOKEN || "cits");
-  return sha256Hex(String(email).toLowerCase() + "|" + String(otp) + "|" + pepper);
+/* OTP database me hash ke roop me - plaintext kabhi nahi */
+async function otpHash(env, context, otp) {
+  const pepper = otpPepper(env);
+  return hmacHex(pepper, "otp|" + String(context).toLowerCase() + "|" + String(otp));
 }
 
-async function otpMatches(env, email, stored, given) {
-  const want = await otpHash(env, email, given);
-  if (safeEqual(String(stored), want)) return true;
-  /* purana plaintext OTP (rollout ke dauraan) */
-  return safeEqual(String(stored), String(given));
+async function otpMatches(env, context, stored, given) {
+  const want = await otpHash(env, context, given);
+  return safeEqual(String(stored), want);
 }
 
 async function pbkdf2Hex(password, saltHex, iterations) {
@@ -262,7 +322,7 @@ async function checkPassword(password, saltHex, stored) {
   return safeEqual(await sha256Hex(saltHex + ":" + password), st);
 }
 
-/* simple rate limit - per IP, per isolate */
+/* D1-backed sliding-window rate limit; DB fail ho to block nahi */
 const RL = new Map();
 async function tooMany(env, key, max, windowMs) {
   const now = Date.now();
@@ -363,7 +423,7 @@ async function verifyGoogleToken(env, idToken) {
   const u = await firebaseLookup(env, idToken);
   if (!u.email) throw new Error("Google account has no email");
   if (u.emailVerified === false) throw new Error("Google email is not verified");
-  return { email: String(u.email).toLowerCase(), name: u.displayName || "", picture: u.photoUrl || "" };
+  return { email: String(u.email).toLowerCase(), name: u.name || "", picture: u.picture || "" };
 }
 
 
@@ -376,16 +436,18 @@ async function hmacHex(secret, msg) {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/* reject/delete kiya user andar na rahe */
+/* reject/delete kiya user andar na rahe - fail closed */
 async function assertApproved(env, email) {
   try {
     const r = await env.DB.prepare("SELECT status FROM registrations WHERE email = ?").bind(String(email).toLowerCase()).first();
-    if (!r) return null;                 /* purana record - registration row nahi hai to chhod do */
+    if (!r) return "Registration record not found. Contact the admin.";
     const st = String(r.status || "").toLowerCase();
     if (st === "approved") return null;
     if (st === "deleted") return "This account was deactivated by the admin. Contact the institute to restore it.";
     return "Your registration is " + (st || "not approved") + ". Contact the admin.";
-  } catch (e) { return null; }
+  } catch (e) {
+    return "Could not verify your registration status. Please try again.";
+  }
 }
 
 /* admin setting: holiday ko absent ginna hai ya nahi */
@@ -455,8 +517,7 @@ async function makeSession(env, email) {
   const exp = Date.now() + 7 * 24 * 3600 * 1000;
   const sv = await sessionVersion(env, email);
   const body = String(email).toLowerCase() + "|" + exp + "|" + sv;
-  const secret = String(env.SESSION_SECRET || env.APP_TOKEN || "");
-  if (!secret) throw new Error("Server SESSION_SECRET is not configured");
+  const secret = sessionSecret(env);
   const sig = (await hmacHex(secret, body)).slice(0, 32);
   return btoa(body).replace(/=+$/, "") + "." + sig;
 }
@@ -474,8 +535,7 @@ async function readSession(env, token) {
     if (!email || !exp || exp < Date.now()) return null;
     const curSv = await sessionVersion(env, email);
     if (sv !== curSv) return null;   /* password badla - purana session band */
-    const secret = String(env.SESSION_SECRET || env.APP_TOKEN || "");
-    if (!secret) return null;
+    const secret = sessionSecret(env);
     const want = (await hmacHex(secret, body)).slice(0, 32);
     return safeEqual(want, parts[1]) ? email : null;
   } catch (e) { return null; }
@@ -513,7 +573,10 @@ async function ensureSessionTables(env) {
       deleted_at TEXT, deleted_by TEXT, payload TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS archive_registrations (
       session TEXT, email TEXT, name TEXT, cits_no TEXT, mobile TEXT, trade TEXT,
-      institute TEXT, status TEXT, created_at TEXT, archived_at TEXT)`)
+      institute TEXT, status TEXT, created_at TEXT, archived_at TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS archive_backups (
+      id TEXT PRIMARY KEY, session TEXT, created_at TEXT,
+      attendance_count INTEGER, registrations_count INTEGER, payload TEXT)`)
   ]);
 }
 
@@ -524,6 +587,9 @@ async function getActiveSession(env) {
       "SELECT * FROM sessions WHERE active = 1 ORDER BY start_date DESC LIMIT 1"
     ).first();
     if (!row) {
+      /* agar koi session pehle se archived hai to fallback default dobara active na kare */
+      const any = await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first();
+      if (any && Number(any.n) > 0) return null;
       const now = new Date().toISOString();
       await env.DB.prepare(
         "INSERT INTO sessions (code, start_date, end_date, archive_after, active, created_at) VALUES (?,?,?,?,1,?) ON CONFLICT(code) DO NOTHING"
@@ -533,9 +599,9 @@ async function getActiveSession(env) {
         "SELECT * FROM sessions WHERE active = 1 ORDER BY start_date DESC LIMIT 1"
       ).first();
     }
-    return row || SESSION_DEFAULT;
+    return row || null;
   } catch (e) {
-    return SESSION_DEFAULT;
+    return null;
   }
 }
 
@@ -565,7 +631,9 @@ async function archiveSession(env, sess, opts) {
   const dryRun = !!opts.dryRun;
   const code = sess.code || "unknown";
   const now = new Date().toISOString();
+  const marker = now + "#" + randomHex(6);   /* is run ka unique archive stamp */
   const s = sess.start_date, e = sess.end_date;
+  if (!s || !e) return { archived: code, error: "session dates missing" };
 
   /* 1) kitna data hai - pehle gino */
   const attCount = await env.DB.prepare(
@@ -579,9 +647,9 @@ async function archiveSession(env, sess, opts) {
   ).first();
 
   const counts = {
-    attendance: (attCount && attCount.n) || 0,
-    registrations: (regCount && regCount.n) || 0,
-    trainees: (traCount && traCount.n) || 0
+    attendance: Number(attCount && attCount.n) || 0,
+    registrations: Number(regCount && regCount.n) || 0,
+    trainees: Number(traCount && traCount.n) || 0
   };
 
   if (dryRun) {
@@ -592,58 +660,81 @@ async function archiveSession(env, sess, opts) {
     return { archived: code, from: s, to: e, skipped: "no data", counts: counts };
   }
 
-  /* 2) backup - archive karne se pehle poora data JSON me */
-  let backup = { attendance: [], registrations: [] };
+  /* 2) backup - archive se pehle DB me persist; fail ho to kuch delete na ho */
+  await ensureSessionTables(env);
+  let backup;
   try {
     const a = await env.DB.prepare(
       "SELECT a.date, a.in_time, a.out_time, a.status, a.source, t.email, t.name FROM attendance a " +
-      "LEFT JOIN trainees t ON t.id = a.trainee_id WHERE a.date BETWEEN ? AND ? LIMIT 5000"
+      "LEFT JOIN trainees t ON t.id = a.trainee_id WHERE a.date BETWEEN ? AND ? ORDER BY a.date LIMIT 20000"
     ).bind(s, e).all();
-    backup.attendance = a.results || [];
     const r = await env.DB.prepare(
       "SELECT email, name, cits_no, mobile, trade, institute, status, created_at FROM registrations " +
-      "WHERE substr(created_at,1,10) BETWEEN ? AND ? LIMIT 5000"
+      "WHERE substr(created_at,1,10) BETWEEN ? AND ? ORDER BY created_at LIMIT 20000"
     ).bind(s, e).all();
-    backup.registrations = r.results || [];
-  } catch (err) { /* backup fail ho to bhi archive rukna nahi chahiye */ }
+    backup = {
+      id: marker, session: code, createdAt: now, from: s, to: e, counts: counts,
+      attendance: a.results || [],
+      registrations: r.results || []
+    };
+    await env.DB.prepare(
+      `INSERT INTO archive_backups (id, session, created_at, attendance_count, registrations_count, payload)
+       VALUES (?,?,?,?,?,?)`
+    ).bind(marker, code, now, backup.attendance.length, backup.registrations.length, JSON.stringify(backup)).run();
+  } catch (err) {
+    console.error("Archive backup failed", err && err.message ? err.message : err);
+    return { archived: code, from: s, to: e, error: "backup failed, nothing archived" };
+  }
 
-  /* 3) archive copy */
-  await env.DB.prepare(
-    `INSERT INTO archive_attendance (session, trainee_id, email, name, date, in_time, out_time, status, source, archived_at)
-     SELECT ?, a.trainee_id, t.email, t.name, a.date, a.in_time, a.out_time, a.status, a.source, ?
-     FROM attendance a LEFT JOIN trainees t ON t.id = a.trainee_id
-     WHERE a.date BETWEEN ? AND ?`
-  ).bind(code, now, s, e).run();
+  /* 3) copy + conditional delete + session close - sab ek D1 transaction (batch) me */
+  let results;
+  try {
+    results = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO archive_attendance (session, trainee_id, email, name, date, in_time, out_time, status, source, archived_at)
+         SELECT ?, a.trainee_id, t.email, t.name, a.date, a.in_time, a.out_time, a.status, a.source, ?
+         FROM attendance a LEFT JOIN trainees t ON t.id = a.trainee_id
+         WHERE a.date BETWEEN ? AND ?`
+      ).bind(code, marker, s, e),
+      env.DB.prepare(
+        `INSERT INTO archive_registrations (session, email, name, cits_no, mobile, trade, institute, status, created_at, archived_at)
+         SELECT ?, email, name, cits_no, mobile, trade, institute, status, created_at, ?
+         FROM registrations
+         WHERE substr(created_at,1,10) BETWEEN ? AND ?`
+      ).bind(code, marker, s, e),
+      env.DB.prepare(
+        `DELETE FROM attendance
+         WHERE date BETWEEN ? AND ?
+           AND (SELECT COUNT(*) FROM archive_attendance WHERE session = ? AND archived_at = ?) >=
+               (SELECT COUNT(*) FROM attendance WHERE date BETWEEN ? AND ?)`
+      ).bind(s, e, code, marker, s, e),
+      env.DB.prepare(
+        "UPDATE trainees SET active = 0 WHERE NOT EXISTS (SELECT 1 FROM attendance WHERE date BETWEEN ? AND ?)"
+      ).bind(s, e),
+      env.DB.prepare(
+        `UPDATE sessions SET active = 0, archived_at = ?
+         WHERE code = ? AND NOT EXISTS (SELECT 1 FROM attendance WHERE date BETWEEN ? AND ?)`
+      ).bind(now, code, s, e)
+    ]);
+  } catch (err) {
+    console.error("Archive batch failed", err && err.message ? err.message : err);
+    return { archived: code, from: s, to: e, error: "archive transaction failed, nothing deleted", backupId: marker };
+  }
 
-  await env.DB.prepare(
-    `INSERT INTO archive_registrations (session, email, name, cits_no, mobile, trade, institute, status, created_at, archived_at)
-     SELECT ?, email, name, cits_no, mobile, trade, institute, status, created_at, ?
-     FROM registrations
-     WHERE substr(created_at,1,10) BETWEEN ? AND ?`
-  ).bind(code, now, s, e).run();
-
-  /* 4) verify - copy hui ya nahi */
-  const check = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM archive_attendance WHERE session = ?"
-  ).bind(code).first();
-  const copied = (check && check.n) || 0;
-
-  if (copied < counts.attendance) {
-    /* copy kam hui - delete mat karo */
+  /* 4) verify - is run ke marker se count (purane archive rows se confuse na ho) */
+  const copiedRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM archive_attendance WHERE session = ? AND archived_at = ?"
+  ).bind(code, marker).first();
+  const copied = Number(copiedRow && copiedRow.n) || 0;
+  const deleted = Number(results && results[2] && results[2].meta && results[2].meta.changes) || 0;
+  if (deleted !== copied) {
     return {
       archived: code, from: s, to: e, error: "copy incomplete, nothing deleted",
-      expected: counts.attendance, copied: copied
+      expected: counts.attendance, copied: copied, backupId: marker
     };
   }
 
-  /* 5) delete + trainees deactivate */
-  await env.DB.prepare("DELETE FROM attendance WHERE date BETWEEN ? AND ?").bind(s, e).run();
-  await env.DB.prepare("UPDATE trainees SET active = 0").run();
-
-  await env.DB.prepare("UPDATE sessions SET active = 0, archived_at = ? WHERE code = ?")
-    .bind(now, code).run();
-
-  /* 6) email alert */
+  /* 5) email alert */
   let mailed = false;
   try {
     const to = adminEmails(env)[0];
@@ -653,14 +744,15 @@ async function archiveSession(env, sess, opts) {
         "Attendance rows: " + counts.attendance + "\n" +
         "Registrations: " + counts.registrations + "\n" +
         "Trainees deactivated: " + counts.trainees + "\n" +
-        "Period: " + s + " to " + e);
+        "Period: " + s + " to " + e + "\n" +
+        "Backup ID: " + marker);
       mailed = true;
     }
   } catch (err) { /* mail fail ho to archive rukna nahi chahiye */ }
 
   return {
     archived: code, from: s, to: e,
-    counts: counts, copied: copied, mailed: mailed,
+    counts: counts, copied: copied, backupId: marker, mailed: mailed,
     backup: { attendanceRows: backup.attendance.length, registrationRows: backup.registrations.length }
   };
 }
@@ -738,15 +830,22 @@ async function traineeDashboard(env, t, month) {
   const holSet = new Set(holidays.map((h) => h.date));
 
   /* active session DB se - naya session aate hi apne aap badal jayega */
-  const sess = await getActiveSession(env);
+  const sess = (await getActiveSession(env)) || SESSION_DEFAULT;
   const S_START = sess.start_date || SESSION_START;
   const S_END = sess.end_date || SESSION_END;
   const sStat = sessionStats(S_START, S_END, holSet);
   const res = await env.DB.prepare(
-    "SELECT date, status, in_time, out_time FROM attendance WHERE trainee_id = ? ORDER BY date"
+    "SELECT date, status, in_time, out_time, source FROM attendance WHERE trainee_id = ? ORDER BY date"
   ).bind(t.id).all();
   const byDate = {};
-  for (const r of (res.results || [])) byDate[r.date] = r;
+  const pendingRows = [];
+  for (const r of (res.results || [])) {
+    if (r.source === 'trainee_pending') {
+      pendingRows.push(r);
+    } else {
+      byDate[r.date] = r;
+    }
+  }
 
   const today = todayIso();
   const start = S_START > today ? today : S_START;
@@ -921,21 +1020,9 @@ async function buildSummary(env, month) {
 /* ------------------------------------------------------------ routes */
 
 async function handle(request, env) {
-  const ALLOWED = new Set(["https://ritesh04-ai.github.io", "http://localhost:8000", "http://127.0.0.1:8000"]);
-  if (env.SITE_URL) {
-    try { ALLOWED.add(new URL(String(env.SITE_URL)).origin); }
-    catch (e) {
-      const t = String(env.SITE_URL).replace(/\/+$/, "");
-      if (t) ALLOWED.add(t);
-    }
-  }
-  const reqOrigin = request.headers.get("Origin");
-  SITE_ORIGIN = (reqOrigin && ALLOWED.has(reqOrigin)) ? reqOrigin : "https://ritesh04-ai.github.io";
   const url = new URL(request.url);
   const p = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
-
-  if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
 
   if (method === "GET" && p === "/api/public-stats") {
     try {
@@ -945,9 +1032,9 @@ async function handle(request, env) {
       return json({
         trainees: (t && t.n) || 0,
         records: (r && r.n) || 0,
-        session: sess.code || "",
-        start: sess.start_date || "",
-        end: sess.end_date || ""
+        session: (sess && sess.code) || "",
+        start: (sess && sess.start_date) || "",
+        end: (sess && sess.end_date) || ""
       });
     } catch (e) {
       return json({ trainees: 0, records: 0, session: "", start: "", end: "" });
@@ -955,10 +1042,11 @@ async function handle(request, env) {
   }
 
   if (method === "GET" && p === "/api/config") {
+    const sess = await getActiveSession(env);
     return json({
       mobileOtpRequired: await getMobileOtpMode(env),
       imageOcrEnabled: await getImageOcrMode(env),
-      session: (await getActiveSession(env)).code || ""
+      session: (sess && sess.code) || ""
     });
   }
 
@@ -1008,25 +1096,32 @@ async function handle(request, env) {
     }
 
     /* mobile OTP optional - email OTP se registration chalta rahe (free) */
-    const idTok = String(b.idToken || "");
-    if (idTok) {
-      try {
-        await verifyMobileToken(env, idTok, mobile);
-      } catch (e) {
-        return json({ error: e.message }, 400);
-      }
-    }
 
     const dupEmail = await env.DB.prepare("SELECT email FROM registrations WHERE email = ?").bind(email).first();
     if (dupEmail) return json({ error: "This email is already registered" }, 409);
     const dupMobile = await env.DB.prepare("SELECT email FROM registrations WHERE mobile = ?").bind(mobile).first();
     if (dupMobile) return json({ error: "This mobile number is already registered" }, 409);
+    /* per-email OTP cooldown - ek email ko spam na kiya ja sake */
+    if (await tooMany(env, "reg-email:" + email, 3, 10 * 60 * 1000)) {
+      return json({ error: "Too many OTP requests for this email. Try again later." }, 429);
+    }
 
     const otp = makeOtp();
     /* password plain me nahi - hash karke rakho */
     const pSalt = randomHex(16);
     const pHash = await makePasswordHash(password, pSalt);
-    const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity, passHash: pHash, passSalt: pSalt });
+    /* Track mobile verification if Firebase token was provided and verified */
+    let mobileVerified = 0;
+    const idTok2 = String(b.idToken || "");
+    if (idTok2) {
+      try {
+        await verifyMobileToken(env, idTok2, mobile);
+        mobileVerified = 1;
+      } catch (e) {
+        return json({ error: e.message }, 400);
+      }
+    }
+    const payload = JSON.stringify({ name, address, citsNo, mobile, email, trade, gender, institute, instituteCity, passHash: pHash, passSalt: pSalt, mobileVerified });
     await env.DB.prepare(
       "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
     ).bind(email, await otpHash(env, email, otp), Date.now() + 10 * 60 * 1000, payload).run();
@@ -1035,13 +1130,17 @@ async function handle(request, env) {
       await sendMail(env, email, "CITS Attendance - email verification OTP",
         "Your verification OTP: " + otp + "\n\nIt is valid for 10 minutes.");
     } catch (e) {
-      await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
-      return json({ error: e.message }, 400);
+      console.error("Registration OTP mail failed", e && e.message ? e.message : e);
+      try { await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run(); } catch (e2) {}
+      return json({ error: "Could not send verification email. Please try again later." }, 502);
     }
     return json({ ok: true, message: "OTP sent to " + email });
   }
 
   if (method === "POST" && p === "/api/register/verify-email") {
+    if (await tooMany(env, "verify-email:" + ip, 20, 15 * 60 * 1000)) {
+      return json({ error: "Too many verification attempts. Try again later." }, 429);
+    }
     const b = await body();
     const email = String(b.email || "").trim().toLowerCase();
     const otp = String(b.otp || "").trim();
@@ -1086,20 +1185,24 @@ async function handle(request, env) {
     await env.DB.prepare(
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
-        status, email_verified, mobile_verified, via, created_at, pass_hash, pass_salt)
-       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'web',?,?,?)
+         status, email_verified, mobile_verified, via, created_at, pass_hash, pass_salt)
+       VALUES (?,?,?,?,?,?,?,?,?,'pending',1,?,'web',?,?,?)
        ON CONFLICT(email) DO UPDATE SET
          name=excluded.name, address=excluded.address, cits_no=excluded.cits_no, mobile=excluded.mobile,
          trade=excluded.trade, gender=excluded.gender, institute=excluded.institute,
-         institute_city=excluded.institute_city, status='approved',
-         email_verified=1, mobile_verified=1, created_at=excluded.created_at,
+         institute_city=excluded.institute_city,
+         status=CASE WHEN registrations.status='approved' THEN 'approved' ELSE 'pending' END,
+         email_verified=1,
+         mobile_verified=MAX(COALESCE(registrations.mobile_verified,0), excluded.mobile_verified),
+         created_at=excluded.created_at,
          pass_hash=excluded.pass_hash, pass_salt=excluded.pass_salt`
     ).bind(pl.email || email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
-           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
-           pl.passHash, pl.passSalt).run();
+           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "",
+           pl.mobileVerified ? 1 : 0, now, pl.passHash, pl.passSalt).run();
 
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
-    return json({ ok: true, status: "approved", message: "Registration complete. You can sign in now." });
+    await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("otptry:" + email).run();
+    return json({ ok: true, status: "pending", message: "Email verified. Registration is pending admin approval." });
   }
 
   if (method === "POST" && p === "/api/register/send-link") {
@@ -1108,6 +1211,9 @@ async function handle(request, env) {
     }
     const b = await body();
     const email = String(b.email || "").trim().toLowerCase();
+    if (await tooMany(env, "link-email:" + email, 3, 15 * 60 * 1000)) {
+      return json({ error: "Too many link requests for this email. Try again later." }, 429);
+    }
     const row = await env.DB.prepare("SELECT email FROM otp WHERE email = ?").bind(email).first();
     if (!row) return json({ error: "Submit the registration form first" }, 400);
 
@@ -1123,12 +1229,16 @@ async function handle(request, env) {
         "<p>Click the button below to verify your registration:</p><p><a href=\"" + link +
         "\" style=\"background:#0F4C81;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none\">Verify email</a></p><p>This link is valid for 30 minutes.</p>");
     } catch (e) {
-      return json({ error: e.message }, 400);
+      console.error("Verification link mail failed", e && e.message ? e.message : e);
+      return json({ error: "Could not send verification email. Please try again later." }, 502);
     }
     return json({ ok: true, message: "Verification link sent to " + email });
   }
 
   if (method === "POST" && p === "/api/register/verify-link") {
+    if (await tooMany(env, "verify-link:" + ip, 20, 15 * 60 * 1000)) {
+      return json({ error: "Too many verification attempts. Try again later." }, 429);
+    }
     const b = await body();
     const token = String(b.token || "").trim();
     const link = await env.DB.prepare("SELECT * FROM links WHERE token = ?").bind(token).first();
@@ -1156,49 +1266,64 @@ async function handle(request, env) {
     await env.DB.prepare(
       `INSERT INTO registrations
        (email, name, address, cits_no, mobile, trade, gender, institute, institute_city,
-        status, email_verified, mobile_verified, via, created_at, pass_hash, pass_salt)
-       VALUES (?,?,?,?,?,?,?,?,?,'approved',1,1,'link',?,?,?)
+         status, email_verified, mobile_verified, via, created_at, pass_hash, pass_salt)
+       VALUES (?,?,?,?,?,?,?,?,?,'pending',1,?,'link',?,?,?)
        ON CONFLICT(email) DO UPDATE SET
-         status='approved', email_verified=1, mobile_verified=1, created_at=excluded.created_at,
+         status=CASE WHEN registrations.status='approved' THEN 'approved' ELSE 'pending' END,
+         email_verified=1,
+         mobile_verified=MAX(COALESCE(registrations.mobile_verified,0), excluded.mobile_verified),
+         created_at=excluded.created_at,
          pass_hash=COALESCE(excluded.pass_hash, registrations.pass_hash),
          pass_salt=COALESCE(excluded.pass_salt, registrations.pass_salt)`
     ).bind(pl.email || link.email, pl.name || "", pl.address || "", pl.citsNo || "", pl.mobile || "",
-           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "", now,
-           pl.passHash || null, pl.passSalt || null).run();
+           pl.trade || "", pl.gender || "", pl.institute || "", pl.instituteCity || "",
+           pl.mobileVerified ? 1 : 0, now, pl.passHash || null, pl.passSalt || null).run();
 
     await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
-    return json({ ok: true, status: "approved", message: "Email verified. You can sign in now." });
+    return json({ ok: true, status: "pending", message: "Email verified. Registration is pending admin approval." });
   }
 
   if (method === "POST" && p === "/api/password-login") {
     if (await tooMany(env, "login:" + ip, 12, 10 * 60 * 1000)) return json({ error: "Too many sign-in attempts. Try again later." }, 429);
     const b = await body();
     const ident = String(b.id || "").trim().toLowerCase();
-    const phone = ident.replace(/[^0-9]/g, "").slice(-10);
     const password = String(b.password || "");
     if (!ident || !password) return json({ error: "Enter your email / mobile and password" }, 400);
 
+    /* mobile lookup sirf tab jab ident mobile number jaisa ho (email ke digits se galat match na ho) */
+    const digits = ident.replace(/[^0-9]/g, "");
+    const looksLikeMobile = /^\+?[0-9\s-]{10,15}$/.test(ident) && digits.length >= 10;
+    const phone = looksLikeMobile ? digits.slice(-10) : "";
+
+    const row = await env.DB.prepare(
+      "SELECT * FROM registrations WHERE lower(email) = ? OR (? <> '' AND mobile = ?)"
+    ).bind(ident, phone, phone).first();
+
+    /* canonical lock key - mobile/email dono se ek hi account key */
+    const acctKey = row && row.email ? "acct:" + String(row.email).toLowerCase() : "ident:" + ident;
+
     /* brute force: account lock check */
-    const bf = await bfState(env, ident);
+    const bf = await bfState(env, acctKey);
     if (bf.until && bf.until > Date.now()) {
       const mins = Math.max(1, Math.ceil((bf.until - Date.now()) / 60000));
       return json({ error: "Too many wrong passwords. Try again in " + mins + " minute(s)." }, 429);
     }
 
-    const row = await env.DB.prepare(
-      "SELECT * FROM registrations WHERE lower(email) = ? OR mobile = ?"
-    ).bind(ident, phone).first();
-    if (!row || !row.pass_hash) return json({ error: "No password account found for this email or mobile" }, 404);
-
-    const okPass = await checkPassword(password, String(row.pass_salt || ""), row.pass_hash);
-    if (!okPass) {
-      const r2 = await bfFail(env, ident);
-      if (r2.locked) return json({ error: "Too many wrong passwords. Account locked for 15 minutes." }, 429);
-      const left = BF_MAX - (await bfState(env, ident)).n;
-      return json({ error: "Incorrect password. " + Math.max(0, left) + " attempt(s) left." }, 401);
+    let okPass = false;
+    if (row && row.pass_hash) {
+      okPass = await checkPassword(password, String(row.pass_salt || ""), row.pass_hash);
+    } else {
+      /* account missing ho to bhi same PBKDF2 cost - timing/enumeration leak na ho */
+      await checkPassword(password, "00000000000000000000000000000000", "pbkdf2$100000$" + "0".repeat(64));
     }
-    await bfClear(env, ident);
+    if (!okPass) {
+      const r2 = await bfFail(env, acctKey);
+      if (r2.locked) return json({ error: "Too many wrong passwords. Try again in 15 minutes." }, 429);
+      /* missing account aur galat password - same status + same message */
+      return json({ error: "Incorrect email/mobile or password." }, 401);
+    }
+    await bfClear(env, acctKey);
     if (row.pass_hash && !String(row.pass_hash).startsWith("pbkdf2$")) {
       try {
         const up = await makePasswordHash(password, String(row.pass_salt || ""));
@@ -1237,7 +1362,8 @@ async function handle(request, env) {
       }
       if (t) dash = await traineeDashboard(env, t, String(b.month || ""));
     } catch (e) {
-      dashErr = String(e && e.message || e);
+      console.error("Dashboard load failed", e && e.message ? e.message : e);
+      dashErr = "Could not load dashboard data.";
     }
     if (!dash) dash = minimalDash(row);
     return json({
@@ -1270,8 +1396,9 @@ async function handle(request, env) {
     const passHash = await makePasswordHash(password, salt);
     await env.DB.prepare("UPDATE registrations SET pass_hash = ?, pass_salt = ? WHERE mobile = ?")
       .bind(passHash, salt, mobile).run();
-    const accM = await env.DB.prepare("SELECT email FROM registrations WHERE mobile = ?").bind(mobile).first();
-    if (accM && accM.email) await bumpSessionVersion(env, accM.email);
+    const acctMail = String(row.email).toLowerCase();
+    await bumpSessionVersion(env, acctMail);
+    await bfClear(env, "acct:" + acctMail);
     return json({ ok: true, message: "Password updated. You can sign in now." });
   }
 
@@ -1285,21 +1412,27 @@ async function handle(request, env) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       return json({ error: "Enter a valid email address" }, 400);
     }
+    if (await tooMany(env, "rste-email:" + email, 3, 15 * 60 * 1000)) {
+      return json({ error: "Too many reset requests for this email. Try again later." }, 429);
+    }
     const row = await env.DB.prepare("SELECT email, name FROM registrations WHERE email = ?").bind(email).first();
     /* user enumeration na ho - hamesha same jawab */
     if (!row) {
       return json({ ok: true, message: "If this email is registered, an OTP has been sent." });
     }
     const otp = makeOtp();
+    const otpKey = "reset:" + email;
     await env.DB.prepare(
       "INSERT OR REPLACE INTO otp (email, otp, expires_at, payload) VALUES (?, ?, ?, ?)"
-    ).bind("reset:" + email, otp, Date.now() + 10 * 60 * 1000, "{}").run();
+    ).bind(otpKey, await otpHash(env, otpKey, otp), Date.now() + 10 * 60 * 1000, "{}").run();
+    await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("rsttry:" + email).run();
     try {
       await sendMail(env, email, "CITS Attendance - password reset OTP",
         "Your password reset OTP: " + otp + "\n\nIt is valid for 10 minutes.\nIf you did not ask for this, ignore this email.");
     } catch (e) {
-      await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind("reset:" + email).run();
-      return json({ error: "Could not send the email. Try again." }, 500);
+      console.error("Password reset OTP mail failed", e && e.message ? e.message : e);
+      await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(otpKey).run();
+      return json({ error: "Could not send the email. Try again later." }, 502);
     }
     return json({ ok: true, message: "If this email is registered, an OTP has been sent." });
   }
@@ -1310,6 +1443,9 @@ async function handle(request, env) {
     }
     const b = await body();
     const email = String(b.email || "").trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      return json({ error: "Enter a valid email address" }, 400);
+    }
     const otp = String(b.otp || "").trim();
     const password = String(b.password || "");
     if (!validPassword(password)) {
@@ -1322,7 +1458,7 @@ async function handle(request, env) {
       await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
       return json({ error: "OTP expired. Request a new one." }, 400);
     }
-    if (!(await otpMatches(env, email, row.otp, otp))) {
+    if (!(await otpMatches(env, key, row.otp, otp))) {
       const tkey = "rsttry:" + email;
       const st = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind(tkey).first();
       let tries = 0;
@@ -1349,11 +1485,15 @@ async function handle(request, env) {
     await bumpSessionVersion(env, email);
 
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
-    await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("bf:" + email).run();
+    await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("bf:acct:" + email).run();
+    await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("rsttry:" + email).run();
     return json({ ok: true, message: "Password updated. You can sign in now." });
   }
 
   if (method === "POST" && p === "/api/web-login") {
+    if (await tooMany(env, "weblogin:" + ip, 20, 10 * 60 * 1000)) {
+      return json({ error: "Too many sign-in attempts. Try again later." }, 429);
+    }
     const b = await body();
     let guser;
     try {
@@ -1366,8 +1506,7 @@ async function handle(request, env) {
 
     if (!isAdmin) {
       const ident = guser.email.toLowerCase();
-      const phone = ident.replace(/[^0-9]/g, "").slice(-10);
-      const reg = await getRegistration(env, ident, phone);
+      const reg = await getRegistration(env, ident, "");
       if (!reg) return json({ error: "Please register first on the website." }, 403);
       if (reg.status !== "approved") {
         return json({
@@ -1396,6 +1535,7 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/me") {
+    if (await tooMany(env, "me:" + ip, 120, 60 * 1000)) return json({ error: "Too many requests. Slow down." }, 429);
     const b = await body();
     let guser;
     try { guser = await whoami(env, b); }
@@ -1406,11 +1546,16 @@ async function handle(request, env) {
     if (!t) return json({ error: "No trainee record is linked to your account yet. Ask the admin." }, 404);
     let d, err = null;
     try { d = await traineeDashboard(env, t, String(b.month || "")); }
-    catch (e) { err = String(e && e.message || e); d = minimalDash(t); }
+    catch (e) {
+      console.error("Dashboard load failed", e && e.message ? e.message : e);
+      err = "Could not load dashboard data.";
+      d = minimalDash(t);
+    }
     return json(Object.assign({ ok: true, dashErr: err }, d));
   }
 
   if (method === "POST" && p === "/api/my-history") {
+    if (await tooMany(env, "myhist:" + ip, 60, 60 * 1000)) return json({ error: "Too many requests. Slow down." }, 429);
     const b = await body();
     let guser;
     try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
@@ -1435,6 +1580,7 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/my-attendance/save") {
+    if (await tooMany(env, "mysave:" + ip, 30, 10 * 60 * 1000)) return json({ error: "Too many attendance uploads. Try again later." }, 429);
     const b = await body();
     let guser;
     try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
@@ -1460,18 +1606,19 @@ async function handle(request, env) {
       const status = ["PRESENT","ABSENT","LEAVE","HALF","HALF_DAY"].includes(st) ? (st === "HALF" ? "HALF_DAY" : st) : "PRESENT";
       stmts.push(env.DB.prepare(
         `INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, source, updated_at)
-         VALUES (?,?,?,?,?,?,'trainee',?)
+         VALUES (?,?,?,?,?,?,'trainee_pending',?)
          ON CONFLICT(id) DO UPDATE SET status=excluded.status, in_time=excluded.in_time,
-           out_time=excluded.out_time, source='trainee', updated_at=excluded.updated_at
-         WHERE attendance.source IS NULL OR attendance.source <> 'admin-import'`
+           out_time=excluded.out_time, source='trainee_pending', updated_at=excluded.updated_at
+         WHERE attendance.source IS NULL OR attendance.source NOT IN ('admin-import', 'admin-approved')`
       ).bind(t.id + "|" + date, t.id, date, inT, outT, status, now));
     }
     if (stmts.length) await env.DB.batch(stmts);
     const d = await traineeDashboard(env, t, String(b.month || ""));
-    return json(Object.assign({ ok: true, saved: stmts.length }, d));
+    return json(Object.assign({ ok: true, saved: stmts.length, message: "Attendance submitted for admin verification" }, d));
   }
 
   if (method === "POST" && p === "/api/my-attendance/delete") {
+    if (await tooMany(env, "mydel:" + ip, 10, 10 * 60 * 1000)) return json({ error: "Too many delete requests. Try again later." }, 429);
     const b = await body();
     let guser;
     try { guser = await whoami(env, b); } catch (e) { return json({ error: e.message }, 401); }
@@ -1484,7 +1631,7 @@ async function handle(request, env) {
     if (!/^\d{4}-\d{2}$/.test(month)) return json({ error: "Valid month required (YYYY-MM)" }, 400);
 
     const r = await env.DB.prepare(
-      "DELETE FROM attendance WHERE trainee_id = ? AND substr(date,1,7) = ? AND (source IS NULL OR source <> 'admin-import')"
+      "DELETE FROM attendance WHERE trainee_id = ? AND substr(date,1,7) = ? AND source = 'trainee_pending'"
     ).bind(t.id, month).run();
 
     const d = await traineeDashboard(env, t, month);
@@ -1492,6 +1639,7 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/admin/import-attendance") {
+    if (await tooMany(env, "import:" + ip, 10, 10 * 60 * 1000)) return json({ error: "Too many import requests. Try again later." }, 429);
     const b = await body();
     let guser;
     try { guser = await verifyGoogleToken(env, String(b.idToken || "")); }
@@ -1521,6 +1669,7 @@ async function handle(request, env) {
   }
 
   if (method === "POST" && p === "/api/web-attendance") {
+    if (await tooMany(env, "webatt:" + ip, 60, 60 * 1000)) return json({ error: "Too many requests. Slow down." }, 429);
     const b = await body();
     let guser;
     try {
@@ -1544,13 +1693,16 @@ async function handle(request, env) {
 
   /* ---------------- admin ---------------- */
 
-  /* admin token brute-force lockout */
-  if (await tooMany(env, "admin:" + ip, 10, 15 * 60 * 1000)) {
-    return json({ error: "Too many admin attempts. Try again in 15 minutes." }, 429);
-  }
-  if (!tokenOk(request.headers.get("x-auth-token"), env.APP_TOKEN)) {
+  /* admin token brute-force lockout - only count failed attempts */
+  const token = request.headers.get("x-auth-token");
+  if (!tokenOk(token, env.APP_TOKEN)) {
+    if (await tooMany(env, "admin:" + ip, 10, 15 * 60 * 1000)) {
+      return json({ error: "Too many admin attempts. Try again in 15 minutes." }, 429);
+    }
     return json({ error: "unauthorized" }, 401);
   }
+  // Valid token - clear any failed attempt count for this IP
+  try { await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("rl:admin:" + ip).run(); } catch (e) {}
 
   if (method === "GET" && p === "/api/registrations") {
     const r = await env.DB.prepare(
@@ -1566,12 +1718,30 @@ async function handle(request, env) {
   }
 
   if (method === "GET" && p === "/api/admin/backup") {
-    const tables = ["registrations", "trainees", "attendance", "holidays", "users"];
-    const out = { exportedAt: new Date().toISOString(), tables: {} };
-    for (const tb of tables) {
+    /* credentials (pass_hash/pass_salt) kabhi export nahi + mobile masked, address excluded */
+    const out = { exportedAt: new Date().toISOString(), redacted: true, tables: {} };
+    try {
+      const regs = await env.DB.prepare(
+        "SELECT email, name, cits_no, mobile, trade, gender, institute, institute_city, status, via, created_at, reviewed_at FROM registrations LIMIT 5000"
+      ).all();
+      out.tables.registrations = (regs.results || []).map((r) => Object.assign({}, r, { mobile: maskMobile(r.mobile) }));
+    } catch (e) { out.tables.registrations = []; }
+    try {
+      const tr = await env.DB.prepare(
+        "SELECT id, name, roll, batch, email, mobile, total_leave, active, updated_at FROM trainees LIMIT 5000"
+      ).all();
+      out.tables.trainees = (tr.results || []).map((r) => Object.assign({}, r, { mobile: maskMobile(r.mobile) }));
+    } catch (e) { out.tables.trainees = []; }
+    for (const tb of ["attendance", "holidays", "users"]) {
       try {
         const r = await env.DB.prepare("SELECT * FROM " + tb + " LIMIT 5000").all();
-        out.tables[tb] = r.results || [];
+        if (tb === "users") {
+          out.tables[tb] = (r.results || []).map((u) => ({
+            email: u.email, name: u.name || "", is_admin: u.is_admin ? 1 : 0, last_seen: u.last_seen || ""
+          }));
+        } else {
+          out.tables[tb] = r.results || [];
+        }
       } catch (e) {
         out.tables[tb] = [];
       }
@@ -1580,12 +1750,16 @@ async function handle(request, env) {
   }
 
   if (method === "GET" && p === "/api/admin/diag") {
+    const cfg = configProblem(env);
     return json({
       version: "2026-12-21-ocrtoggle",
-      origin: SITE_ORIGIN,
+      origin: requestOrigin(request, env),
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
       hasToken: !!env.APP_TOKEN,
+      hasSessionSecret: !!env.SESSION_SECRET,
+      hasOtpPepper: !!env.OTP_PEPPER,
+      configOk: !cfg,
       hasBrevo: !!env.BREVO_API_KEY,
       hasMailFrom: !!env.MAIL_FROM,
       project: env.FIREBASE_PROJECT_ID || null,
@@ -1632,6 +1806,7 @@ async function handle(request, env) {
     if (!sess) sess = await getActiveSession(env);
     if (!sess) return json({ error: "No session found" }, 404);
     const out = await archiveSession(env, sess, { dryRun: !!b.dryRun });
+    if (out && out.error) return json(Object.assign({ ok: false }, out), 500);
     return json(Object.assign({ ok: true }, out));
   }
 
@@ -1713,6 +1888,18 @@ async function handle(request, env) {
     const b = await body();
     const email = String(b.email || "").trim().toLowerCase();
     const action = b.action === "reject" ? "rejected" : "approved";
+
+    if (action === "approved") {
+      // Enforce mobile OTP requirement if setting is enabled
+      const mobileOtpRequired = await getMobileOtpMode(env);
+      if (mobileOtpRequired) {
+        const reg = await env.DB.prepare("SELECT mobile_verified FROM registrations WHERE email = ?").bind(email).first();
+        if (!reg || !reg.mobile_verified) {
+          return json({ error: "Mobile verification required. User must verify mobile OTP first." }, 400);
+        }
+      }
+    }
+
     const r = await env.DB.prepare("UPDATE registrations SET status = ?, reviewed_at = ? WHERE email = ?")
       .bind(action, new Date().toISOString(), email).run();
     if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
@@ -1740,7 +1927,8 @@ async function handle(request, env) {
              row.gender || "", row.institute || "", row.institute_city || "", row.address || "",
              row.status || "", now, "admin", JSON.stringify(row)).run();
     } catch (e) {
-      return json({ error: "Backup failed, nothing deleted: " + e.message }, 500);
+      console.error("Registration backup failed", e && e.message ? e.message : e);
+      return json({ error: "Backup failed, nothing deleted." }, 500);
     }
 
     /* row delete nahi - status 'deleted' (data safe, login band) */
@@ -1760,20 +1948,35 @@ async function handle(request, env) {
   if (method === "POST" && p === "/api/admin/restore") {
     const b = await body();
     const email = String(b.email || "").trim().toLowerCase();
-    if (!email) return json({ error: "Email is required" }, 400);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "Email is not valid" }, 400);
     await ensureSessionTables(env);
     const d = await env.DB.prepare("SELECT payload FROM deleted_registrations WHERE email = ? ORDER BY deleted_at DESC").bind(email).first();
     if (!d || !d.payload) return json({ error: "No backup found for this email" }, 404);
     let row = {};
     try { row = JSON.parse(d.payload); } catch (e) { return json({ error: "Backup is damaged" }, 500); }
+    if (!row || typeof row !== "object" || Array.isArray(row)) return json({ error: "Backup is damaged" }, 500);
 
-    const cols = Object.keys(row);
-    const vals = cols.map((c) => row[c]);
+    /* explicit column whitelist - backup JSON se arbitrary SQL columns nahi */
+    const RESTORE_COLS = [
+      "email", "name", "address", "cits_no", "mobile", "trade", "gender", "institute",
+      "institute_city", "status", "email_verified", "mobile_verified", "via",
+      "created_at", "reviewed_at", "pass_hash", "pass_salt"
+    ];
+    const cols = RESTORE_COLS.filter((c) => Object.prototype.hasOwnProperty.call(row, c));
+    if (!cols.includes("email")) return json({ error: "Backup is missing email" }, 500);
+    const vals = cols.map((c) => {
+      const v = row[c];
+      if (c === "email") return email;
+      if (c === "email_verified" || c === "mobile_verified") return v ? 1 : 0;
+      return v == null ? null : String(v);
+    });
     await env.DB.prepare(
       "INSERT OR REPLACE INTO registrations (" + cols.join(",") + ") VALUES (" + cols.map(() => "?").join(",") + ")"
     ).bind(...vals).run();
     await env.DB.prepare("UPDATE registrations SET status = 'approved' WHERE email = ?").bind(email).run();
     await env.DB.prepare("DELETE FROM deleted_registrations WHERE email = ?").bind(email).run();
+    await bumpSessionVersion(env, email);
+    await bfClear(env, "acct:" + email);
     return json({ ok: true, restored: email });
   }
 
@@ -1952,11 +2155,11 @@ async function handle(request, env) {
 
 /* ------------------------------------------------------------ dashboard */
 
-function dashboardHtml() {
+function dashboardHtml(nonce) {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CITS Attendance - Admin</title>
-<style>
+<style nonce="${nonce}">
  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F5F8FB;color:#12212E}
  .wrap{max-width:1080px;margin:0 auto;padding:24px 16px 60px}
  h1{font-size:22px;margin:0 0 4px}
@@ -1971,6 +2174,8 @@ function dashboardHtml() {
  th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#6B7C8C}
  .p{color:#1E7F4F;font-weight:600}.a{color:#C0392B;font-weight:600}.l{color:#B7791F;font-weight:600}
  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ .grow{flex:1;min-width:220px}
+ .mb{margin-bottom:10px}
 </style></head>
 <body><div class="wrap">
  <h1>CITS Attendance - Admin</h1>
@@ -1978,8 +2183,8 @@ function dashboardHtml() {
 
  <div class="card">
    <div class="row">
-     <input id="tok" placeholder="Server token" style="flex:1;min-width:220px">
-     <button onclick="load()">Load</button>
+     <input id="tok" class="grow" placeholder="Server token">
+     <button id="loadBtn">Load</button>
    </div>
  </div>
 
@@ -1989,8 +2194,8 @@ function dashboardHtml() {
  </div>
 
  <div class="card"><h3>Monthly summary</h3>
-   <div class="row" style="margin-bottom:10px">
-     <input id="month" type="month" onchange="loadSummary()">
+   <div class="row mb">
+     <input id="month" type="month">
      <span class="muted" id="wd"></span>
    </div>
    <table><thead><tr><th>Trainee</th><th>Present</th><th>Absent</th><th>Half</th><th>Late</th><th>Leave used</th><th>Leave left</th></tr></thead>
@@ -2003,14 +2208,14 @@ function dashboardHtml() {
  </div>
 
  <div class="card"><h3>CNDGT holidays</h3>
-   <div class="row" style="margin-bottom:10px">
+   <div class="row mb">
      <input id="hdate" type="date"><input id="hname" placeholder="Holiday name">
-     <button onclick="addHoliday()">Add</button>
+     <button id="addHolBtn">Add</button>
    </div>
    <table><thead><tr><th>Date</th><th>Name</th><th></th></tr></thead><tbody id="hols"></tbody></table>
  </div>
 </div>
-<script>
+<script nonce="${nonce}">
 const $ = (id) => document.getElementById(id);
 const tok = () => $('tok').value.trim();
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -2096,6 +2301,9 @@ $('hols').addEventListener('click', event => {
   const button = event.target.closest('button[data-date]');
   if (button) delHoliday(button.dataset.date);
 });
+$('loadBtn').addEventListener('click', load);
+$('month').addEventListener('change', loadSummary);
+$('addHolBtn').addEventListener('click', addHoliday);
 </script>
 </body></html>`;
 }
@@ -2147,23 +2355,47 @@ export default {
   async scheduled(event, env, ctx) {
     try {
       const sess = await getActiveSession(env);
-      const today = todayIso();
-      const cutoff = sess.archive_after || sess.end_date;
-      if (cutoff && today > cutoff) {
-        await archiveSession(env, sess, {});
+      if (sess && !sess.archived_at) {
+        const today = todayIso();
+        const cutoff = sess.archive_after || sess.end_date;
+        if (cutoff && today > cutoff) {
+          await archiveSession(env, sess, {});
+        }
       }
-      /* roz DGT schedule check */
+    } catch (e) {
+      console.error("Scheduled archive check failed", e && e.message ? e.message : e);
+    }
+    /* roz DGT schedule check - active session na ho to bhi chale */
+    try {
       await checkDgtSchedule(env);
     } catch (e) { /* chup-chaap */ }
   },
 
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "") return html(dashboardHtml());
-    try {
-      return await handle(request, env);
-    } catch (e) {
-      return json({ error: e.message || "server error" }, 500);
+    const origin = requestOrigin(request, env);
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
+    let res;
+    try {
+      if (url.pathname === "/" || url.pathname === "") {
+        const nonce = randomHex(16);
+        const csp = "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce +
+          "'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        res = html(dashboardHtml(nonce), csp);
+      } else if (url.pathname.replace(/\/+$/, "") === "/api/diag") {
+        res = json({ version: "2026-12-21-ocrtoggle", ok: !configProblem(env) });
+      } else if (configProblem(env)) {
+        console.error("Worker config error:", configProblem(env));
+        res = json({ error: "Server configuration error" }, 503);
+      } else {
+        res = await handle(request, env);
+      }
+    } catch (e) {
+      console.error("Unhandled request error", e && e.stack ? e.stack : e);
+      res = json({ error: "Internal server error" }, 500);
+    }
+    return withCors(res, origin);
   }
 };

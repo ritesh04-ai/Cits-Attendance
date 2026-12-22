@@ -2,7 +2,7 @@
 
 Attendance portal for CITS trainees at NSTI institutes — website, trainee app, admin app and a serverless backend.
 
-Trainees register once, verify mobile and email with OTP, then sign in to see attendance percentage, leave balance and a month-wise sheet. Admins monitor registrations, logins and attendance from a separate app.
+Trainees register once, verify their email (and optionally mobile) with OTP, wait for admin approval, then sign in to see attendance percentage, leave balance and a month-wise sheet. Admins monitor registrations, logins and attendance from a separate app.
 
 ---
 
@@ -28,11 +28,13 @@ Browser / PWA
 Cloudflare Worker  ---->  Cloudflare D1 (SQLite)
       |                        registrations, trainees,
       |                        attendance, holidays,
-      |                        users, kv, sessions,
+      |                        users, otp, links, kv,
+      |                        sessions, archive_backups,
       |                        archive_attendance,
-      |                        archive_registrations
+      |                        archive_registrations,
+      |                        deleted_registrations
       |
-      +--> Firebase Auth   (phone OTP)
+      +--> Firebase Auth   (phone OTP / Google sign-in)
       +--> Brevo           (email OTP, alerts)
 ```
 
@@ -54,17 +56,18 @@ No server to maintain. Cloudflare absorbs traffic spikes and DDoS.
 ### Trainee
 
 - Registration: name, CITS registration number, trade, institute, gender, current and permanent address, mobile, email
-- Mobile OTP and email OTP verification — both must match the person registering
+- Email OTP verification; optional mobile OTP verification controlled by the admin setting (`mobileOtpRequired`)
 - 8+ character password with capital, small letter, number and symbol
-- Sign in with email/mobile and password, or mobile OTP
-- Captcha before mobile OTP (letters, numbers and symbols)
-- Forgot password reset through mobile OTP
+- New registrations stay `pending` until an admin approves them
+- Sign in with email/mobile and password, or Google sign-in
+- Forgot password reset through mobile OTP or email OTP
 - Dashboard: total present, total absent, leave used, leave remaining, attendance %, working days
 - 80% attendance bar with how many days more are needed
 - Leave block: total, used, remaining, and how many more days can be taken
 - Month-wise sheet: date, in/out location, in time, out time, stay (Hrs), status
 - Saturday, Sunday and holidays are listed too, labelled WEEKEND / HOLIDAY with the holiday name
 - Attendance upload from a screenshot (OCR in the browser), CSV, XML or TXT — with a preview before saving
+- Uploaded rows are saved as `trainee_pending` for admin verification; only pending rows can be deleted by the trainee
 - Save and Delete buttons for the selected month
 
 ### Admin
@@ -73,7 +76,8 @@ No server to maintain. Cloudflare absorbs traffic spikes and DDoS.
 - Cards: registrations, approved, pending, trainees, logged in users, attendance rows
 - Recent logins with time, recent registrations with status, count by institute
 - Admin dashboard served by the worker at its root URL
-- Registrations list with remove, holidays management, attendance summary
+- Registrations list with approve/reject/remove, holidays management, attendance summary
+- Settings: mobile OTP requirement, holidays-as-absent mode, image OCR upload toggle
 
 ---
 
@@ -98,15 +102,16 @@ The session is stored in the database, not hardcoded.
 
 ### Daily cron (3:00 AM IST)
 
-1. Checks the DGT and NIMI pages for the next session code — emails the admin if found
-2. If today is past the archive date, archives the session:
+1. If today is past the archive date, archives the active session:
    - counts the rows
-   - builds a JSON backup
-   - copies to `archive_attendance` and `archive_registrations`
-   - verifies the copy; **nothing is deleted if the copy is short**
-   - deletes the session's attendance rows
-   - deactivates trainees
-   - emails the admin
+   - persists a JSON backup in `archive_backups` first — if the backup fails, nothing is archived
+   - copies rows to `archive_attendance` and `archive_registrations` with a unique per-run `archived_at` marker
+   - runs the copy, conditional delete and session close in one atomic D1 batch
+   - verifies the copy count for that marker; **nothing is deleted if the copy is short**
+   - deactivates the session and emails the admin with the backup ID
+2. Checks the DGT and NIMI pages for the next session code — emails the admin if found (at most once per day)
+
+If the session is archived, the active-session lookup returns no session instead of falling back to the default dates.
 
 ### Starting a new session
 
@@ -131,25 +136,50 @@ Calendar, 80% target and leave allowance adjust automatically.
 
 ## API
 
+`session` means either the HMAC session token returned by `/api/password-login` or a Firebase ID token (`idToken`), depending on the endpoint. Admin routes require the `X-Auth-Token` header.
+
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/api/diag` | — | Version and configuration check |
-| POST | `/api/register` | — | Create a registration |
-| POST | `/api/otp/send` | — | Send OTP (mobile or email) |
-| POST | `/api/otp/verify` | — | Verify OTP, auto-approve |
-| POST | `/api/password-login` | — | Email/mobile + password |
-| POST | `/api/password-reset` | — | Reset through mobile OTP |
-| POST | `/api/me` | session | Trainee dashboard |
-| POST | `/api/my-attendance/save` | session | Save attendance rows |
-| POST | `/api/my-attendance/delete` | session | Delete a month's rows |
+| GET | `/api/diag` | — | Version and config-ok flag |
+| GET | `/api/config` | — | Public settings and active session code |
+| GET | `/api/public-stats` | — | Public trainee/attendance counts |
 | GET | `/api/holidays` | — | Holiday list |
-| GET | `/api/admin/stats` | token | Monitoring counts |
-| GET | `/api/admin/registrations` | token | Registration list |
-| GET | `/api/admin/sessions` | token | Session list |
-| POST | `/api/admin/session` | token | Create/activate a session |
-| POST | `/api/admin/archive` | token | Archive (supports `"dryRun": true`) |
-| GET | `/api/admin/backup` | token | JSON backup of five tables |
-| GET | `/api/admin/dgt-check` | token | Run the DGT check now |
+| GET | `/api/today` | token | Today's attendance |
+| GET | `/api/summary?month=YYYY-MM` | token | Monthly summary |
+| POST | `/api/register` | — | Start registration and send email OTP |
+| POST | `/api/register/verify-email` | — | Verify email OTP and create pending registration |
+| POST | `/api/register/send-link` | — | Send email verification link |
+| POST | `/api/register/verify-link` | — | Verify link and create pending registration |
+| POST | `/api/password-login` | — | Email/mobile + password sign in |
+| POST | `/api/password-reset` | — | Reset through mobile OTP |
+| POST | `/api/password-reset/email-otp` | — | Send password reset email OTP |
+| POST | `/api/password-reset/email-verify` | — | Verify email OTP and set new password |
+| POST | `/api/web-login` | Firebase | Google sign-in session/bootstrap |
+| POST | `/api/web-attendance` | Firebase | Attendance view for web/app |
+| POST | `/api/me` | session | Trainee dashboard |
+| POST | `/api/my-history` | session | Archived session history |
+| POST | `/api/my-attendance/save` | session | Save pending attendance rows |
+| POST | `/api/my-attendance/delete` | session | Delete pending rows for a month |
+| GET | `/api/admin/stats` | admin token | Monitoring counts |
+| GET | `/api/admin/diag` | admin token | Detailed config/version diagnostics |
+| GET | `/api/registrations` | admin token | Registration list |
+| POST | `/api/registrations/approve` | admin token | Approve or reject a registration |
+| POST | `/api/registrations/delete` | admin token | Backup and deactivate a registration |
+| POST | `/api/registrations/create` | admin token | Create/approve a registration |
+| GET | `/api/admin/deleted` | admin token | List deactivated registrations |
+| POST | `/api/admin/restore` | admin token | Restore a deactivated registration |
+| GET | `/api/admin/sessions` | admin token | Session list |
+| POST | `/api/admin/session` | admin token | Create/activate a session |
+| POST | `/api/admin/archive` | admin token | Archive (supports `"dryRun": true`) |
+| GET | `/api/admin/backup` | admin token | Redacted JSON backup of five tables |
+| GET | `/api/admin/setting` | admin token | Read settings |
+| POST | `/api/admin/setting` | admin token | Update settings |
+| GET | `/api/admin/dgt-check` | admin token | Run the DGT check now |
+| POST | `/api/admin/import-attendance` | admin token | Import attendance rows |
+| POST | `/api/holidays` | admin token | Add a holiday |
+| DELETE | `/api/holidays?date=YYYY-MM-DD` | admin token | Delete a holiday |
+| POST | `/api/sync` | admin token | Sync app data |
+| POST | `/api/migrate` | admin token | Legacy data migration |
 
 ---
 
@@ -157,17 +187,23 @@ Calendar, 80% target and leave allowance adjust automatically.
 
 | Area | Implementation |
 |---|---|
-| Passwords | PBKDF2 salted hash, 10,000 iterations |
-| SQL injection | All queries parameterized |
-| XSS | Output escaped, Content-Security-Policy on every page |
-| Session | HMAC signed token, stored in sessionStorage |
-| Login brute force | 5 failures → 15 minute lock per account |
-| Rate limits | Register 8/10 min, login 12/10 min, reset 8/15 min, admin 10/15 min |
-| Admin token | Constant-time compare, brute-force lockout |
-| CORS | Only the site origin |
-| Headers | `X-Frame-Options: DENY`, `nosniff`, HSTS, `no-store`, referrer policy |
+| Passwords | PBKDF2-SHA256 salted hash, 100,000 iterations (Workers WebCrypto max); legacy hashes auto-upgrade on login |
+| SQL injection | All queries parameterized; admin restore/backup use explicit column whitelists |
+| XSS | Output escaped, security headers, Content-Security-Policy on every page; event delegation instead of inline handlers |
+| Session | HMAC-signed session token (7-day expiry) with session-version invalidation; stored in `sessionStorage` |
+| Session secret | `SESSION_SECRET` is mandatory (32+ characters) and must differ from `APP_TOKEN`; misconfiguration fails closed with 503 |
+| OTP storage | OTPs stored as HMAC-SHA256 hashes using `OTP_PEPPER` (16+ chars) or domain-separated `SESSION_SECRET`; no plaintext fallback |
+| Login brute force | 5 failures → 15 minute lock per canonical account key; same 401 for missing account and wrong password |
+| Rate limits | D1-backed sliding windows on register, OTP, login, reset, dashboard, upload, import, admin and failed admin-token attempts |
+| Admin token | Constant-time compare; failed attempts limited to 10 per 15 minutes per IP; valid token clears the counter |
+| CORS | Per-request allowlist from `SITE_URL` origin + default GitHub Pages origin; localhost only when `ALLOW_LOCALHOST=true` |
+| Headers | `X-Frame-Options: DENY`, `nosniff`, HSTS, `no-referrer`, Permissions-Policy, `no-store` |
+| CSP | Worker dashboard uses per-request nonce; `docs/admin.html` and `docs/app.html` use external CSS/JS with strict CSP |
+| Backup privacy | `/api/admin/backup` excludes password hashes/salts and addresses, masks mobile numbers |
 | Privacy | Screenshots never leave the device — OCR runs in the browser; only parsed rows are sent |
 | Trainee isolation | A trainee can only read their own record |
+
+**CSP note:** static GitHub Pages cannot inject a per-request nonce. `docs/admin.html` and `docs/app.html` therefore use external CSS/JS files with `script-src 'self'`/`style-src 'self'`. `docs/index.html` still has legacy inline script; its CSP comment documents the nonce approach for when it is moved to the Worker.
 
 **Note:** the Firebase web API key is a public client key. Restrict it in Google Cloud Console to the site's HTTP referrers, and set a billing budget alert.
 
@@ -179,23 +215,28 @@ Calendar, 80% target and leave allowance adjust automatically.
 
 1. GitHub → `docs` folder → **Add file → Upload files**
 2. Commit — GitHub Pages publishes in 1–2 minutes
+3. Include the external assets: `admin.css`, `admin.js`, `app.css`, `app.js`
 
 ### Worker
 
 1. GitHub → `cloudflare` folder → upload `worker.js` and `wrangler.toml`
-2. `.github/workflows/deploy-worker.yml` deploys automatically
-3. Check `/api/diag` for the new version string
+2. `.github/workflows/deploy-worker.yml` deploys automatically (actions pinned to commit SHAs)
+3. Check `/api/diag` for the new version string and `ok: true`
 
 ### Secrets (Cloudflare dashboard only — never in the repo)
 
 | Secret | Purpose |
 |---|---|
-| `APP_TOKEN` | Admin token |
+| `APP_TOKEN` | Admin token (required) |
+| `SESSION_SECRET` | HMAC session signing key, 32+ chars, different from `APP_TOKEN` (required) |
+| `OTP_PEPPER` | Dedicated HMAC pepper for OTP hashes, 16+ chars (optional; falls back to domain-separated `SESSION_SECRET`) |
 | `ADMIN_EMAILS` | Admin email(s), comma separated |
 | `FIREBASE_PROJECT_ID` | Firebase project |
 | `BREVO_API_KEY` | Email OTP and alerts |
 | `MAIL_FROM` | Verified sender |
-| `SITE_URL` | Site URL for CORS |
+| `SITE_URL` | Site URL for CORS allowlist |
+
+Optional vars: `ALLOW_LOCALHOST=true` (local development only; keep unset/false in production), `NEXT_SESSION_CODE`, `MAIL_NAME`.
 
 `wrangler.toml` keeps `keep_vars = true` so dashboard variables survive a deploy.
 
@@ -205,15 +246,21 @@ Calendar, 80% target and leave allowance adjust automatically.
 
 | Table | Holds |
 |---|---|
-| `registrations` | Registration form data and status |
+| `registrations` | Registration form data, password hash/salt, verification flags and status |
 | `trainees` | Active trainee records |
-| `attendance` | Date, in, out, status per trainee |
+| `attendance` | Date, in, out, status and source (`manual`, `admin-import`, `trainee_pending`, etc.) per trainee |
 | `holidays` | CNDGT holiday list |
 | `users` | Login records with last seen |
-| `kv` | Rate limits, brute-force counters, flags |
-| `sessions` | Session code, dates, archive date, active flag |
+| `otp` | Hashed OTPs with expiry and pending registration payload |
+| `links` | Email verification link tokens |
+| `kv` | Rate limits, brute-force counters, flags, session versions, settings |
+| `sessions` | Session code, dates, archive date, active flag and archived timestamp |
+| `archive_backups` | Persistent JSON archive backups with unique marker IDs |
 | `archive_attendance` | Archived attendance |
 | `archive_registrations` | Archived registrations |
+| `deleted_registrations` | Backup of deactivated registrations for restore |
+
+Runtime `ensureSessionTables()` creates missing session/archive tables automatically. `cloudflare/schema.sql` documents the full normalized schema.
 
 Backup: Cloudflare → D1 → `cits-attendance-db` → Console → export CSV, or `GET /api/admin/backup`.
 
@@ -222,8 +269,8 @@ Backup: Cloudflare → D1 → `cits-attendance-db` → Console → export CSV, o
 ## Repository layout
 
 ```
-docs/            website, trainee app, admin app, PWA manifests, icons
-cloudflare/      worker.js, wrangler.toml
+docs/            website, trainee app, admin app, PWA manifests, icons, external CSS/JS
+cloudflare/      worker.js, wrangler.toml, schema.sql
 .github/         GitHub Actions workflows
 app/             Android app source (Kotlin, Compose)
 server/          legacy Node server
@@ -235,6 +282,8 @@ server/          legacy Node server
 
 ```bash
 node --check cloudflare/worker.js
+node --check docs/admin.js
+node --check docs/app.js
 ```
 
 Open `docs/index.html` in a browser for the site; it talks to the deployed worker.
