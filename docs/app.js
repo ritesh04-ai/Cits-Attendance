@@ -163,7 +163,7 @@ function renderHolidays(list, box){
   const todayIso = new Date().toISOString().slice(0, 10);
   list = (list || []).filter(h => h && h.date && h.date >= todayIso)
                      .sort((a, b) => a.date < b.date ? -1 : 1)
-                     .slice(0, 6);
+                     .slice(0, 1);
   if (!list.length){
     box.innerHTML = '<div class="hempty">No upcoming holidays.</div>';
     return;
