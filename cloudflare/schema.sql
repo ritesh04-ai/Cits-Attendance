@@ -131,6 +131,16 @@ CREATE TABLE IF NOT EXISTS archive_backups (
   payload             TEXT
 );
 
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  at     TEXT NOT NULL,
+  actor  TEXT,
+  action TEXT NOT NULL,
+  target TEXT,
+  detail TEXT,
+  ip     TEXT
+);
+
 CREATE TABLE IF NOT EXISTS deleted_registrations (
   email          TEXT PRIMARY KEY,
   name           TEXT,

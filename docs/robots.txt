@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /admin.html
+Disallow: /app.html
 
 Sitemap: https://ritesh04-ai.github.io/Cits-Attendance/sitemap.xml

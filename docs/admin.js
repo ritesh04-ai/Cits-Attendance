@@ -194,6 +194,25 @@ async function loadStats(){
 
   msg("statMsg", "");
   loadSettings();
+  loadAudit();
+}
+
+async function loadAudit(){
+  const box = $("auditList");
+  if (!box) return;
+  try{
+    const r = await fetch(API + "/api/admin/audit?limit=100", { headers: { "X-Auth-Token": TOKEN } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    const list = d.entries || [];
+    box.innerHTML = list.length ? list.map(x =>
+      '<div class="row"><div class="l"><div class="nm">' + esc(x.action || "") + (x.target ? ' · ' + esc(x.target) : '') + '</div>' +
+      '<div class="em">' + esc(x.actor || "admin") + (x.ip ? " · " + esc(x.ip) : "") + (x.detail ? " · " + esc(x.detail) : "") + '</div></div>' +
+      '<div class="r">' + esc(fmtDate(x.at)) + '</div></div>'
+    ).join("") : '<div class="row">No activity yet</div>';
+  }catch(e){
+    box.innerHTML = '<div class="row">Could not load activity</div>';
+  }
 }
 
 function fmtDate(v){

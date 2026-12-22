@@ -264,8 +264,9 @@ function randomHex(n) {
 }
 function validPassword(pw) {
   const p = String(pw || "");
-  return p.length >= 8 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p);
+  return p.length >= 8 && p.length <= 200 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /[0-9]/.test(p) && /[^A-Za-z0-9]/.test(p);
 }
+function tooLong(v, max) { return String(v == null ? "" : v).length > max; }
 
 
 function hexToBytes(hex) {
@@ -576,8 +577,30 @@ async function ensureSessionTables(env) {
       institute TEXT, status TEXT, created_at TEXT, archived_at TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS archive_backups (
       id TEXT PRIMARY KEY, session TEXT, created_at TEXT,
-      attendance_count INTEGER, registrations_count INTEGER, payload TEXT)`)
+      attendance_count INTEGER, registrations_count INTEGER, payload TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT,
+      action TEXT NOT NULL, target TEXT, detail TEXT, ip TEXT)`)
   ]);
+}
+
+/* admin actions ka audit trail - fail ho to main action block na ho */
+async function audit(env, action, target, detail, actor, ip) {
+  try {
+    await ensureSessionTables(env);
+    await env.DB.prepare(
+      "INSERT INTO admin_audit (at, actor, action, target, detail, ip) VALUES (?,?,?,?,?,?)"
+    ).bind(
+      new Date().toISOString(),
+      String(actor || "admin-token").slice(0, 120),
+      String(action || "").slice(0, 60),
+      String(target || "").slice(0, 200),
+      detail ? JSON.stringify(detail).slice(0, 1000) : "",
+      String(ip || "").slice(0, 64)
+    ).run();
+  } catch (e) {
+    console.error("Audit log failed", e && e.message ? e.message : e);
+  }
 }
 
 async function getActiveSession(env) {
@@ -1052,11 +1075,17 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-22-builds", ok: true });
+    return json({ version: "2026-12-22-round2", ok: true });
   }
 
   const body = async () => {
-    try { return await request.json(); } catch (e) { return {}; }
+    const len = Number(request.headers.get("content-length") || 0);
+    if (len > 262144) return {};
+    try {
+      const txt = await request.text();
+      if (!txt || txt.length > 262144) return {};
+      return JSON.parse(txt);
+    } catch (e) { return {}; }
   };
 
   /* ---------------- public ---------------- */
@@ -1089,6 +1118,11 @@ async function handle(request, env) {
     if (!trade) return json({ error: "Select a trade" }, 400);
     if (!gender) return json({ error: "Select gender" }, 400);
     if (!institute) return json({ error: "Select your NSTI / institute" }, 400);
+    if (tooLong(name, 120) || tooLong(address, 500) || tooLong(trade, 100) ||
+        tooLong(gender, 20) || tooLong(institute, 160) || tooLong(instituteCity, 120) ||
+        tooLong(email, 254)) {
+      return json({ error: "One or more fields are too long" }, 400);
+    }
 
     const password = String(b.password || "");
     if (!validPassword(password)) {
@@ -1665,6 +1699,7 @@ async function handle(request, env) {
       ).bind(t.id + "|" + date, t.id, date, inTime, outTime, status, "admin-import", now));
     }
     if (stmts.length) await env.DB.batch(stmts);
+    await audit(env, "attendance.import", "", { saved: stmts.length, skipped }, guser.email, ip);
     return json({ ok: true, saved: stmts.length, skipped });
   }
 
@@ -1752,7 +1787,7 @@ async function handle(request, env) {
   if (method === "GET" && p === "/api/admin/diag") {
     const cfg = configProblem(env);
     return json({
-      version: "2026-12-22-builds",
+      version: "2026-12-22-round2",
       origin: requestOrigin(request, env),
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1794,6 +1829,7 @@ async function handle(request, env) {
       "INSERT INTO sessions (code, start_date, end_date, archive_after, active, created_at) VALUES (?,?,?,?,1,?) " +
       "ON CONFLICT(code) DO UPDATE SET start_date=excluded.start_date, end_date=excluded.end_date, archive_after=excluded.archive_after, active=1"
     ).bind(code, start, end, after || end, now).run();
+    await audit(env, "session.set", code, { start, end, archiveAfter: after || end }, "admin-token", ip);
     return json({ ok: true, session: { code, start, end, archiveAfter: after || end } });
   }
 
@@ -1807,6 +1843,7 @@ async function handle(request, env) {
     if (!sess) return json({ error: "No session found" }, 404);
     const out = await archiveSession(env, sess, { dryRun: !!b.dryRun });
     if (out && out.error) return json(Object.assign({ ok: false }, out), 500);
+    if (!b.dryRun) await audit(env, "session.archive", sess.code, { counts: out && out.counts }, "admin-token", ip);
     return json(Object.assign({ ok: true }, out));
   }
 
@@ -1832,12 +1869,11 @@ async function handle(request, env) {
       const io = b.imageOcrEnabled === true || b.imageOcrEnabled === "true" || b.imageOcrEnabled === 1;
       await setImageOcrMode(env, io);
     }
-    return json({
-      ok: true,
-      holidayAbsent: await getHolidayMode(env),
-      mobileOtpRequired: await getMobileOtpMode(env),
-      imageOcrEnabled: await getImageOcrMode(env)
-    });
+    const holidayAbsent = await getHolidayMode(env);
+    const mobileOtpRequired = await getMobileOtpMode(env);
+    const imageOcrEnabled = await getImageOcrMode(env);
+    await audit(env, "settings.update", "", { holidayAbsent, mobileOtpRequired, imageOcrEnabled }, "admin-token", ip);
+    return json({ ok: true, holidayAbsent, mobileOtpRequired, imageOcrEnabled });
   }
 
   if (method === "GET" && p === "/api/admin/stats") {
@@ -1903,6 +1939,7 @@ async function handle(request, env) {
     const r = await env.DB.prepare("UPDATE registrations SET status = ?, reviewed_at = ? WHERE email = ?")
       .bind(action, new Date().toISOString(), email).run();
     if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
+    await audit(env, action === "approved" ? "registration.approve" : "registration.reject", email, null, "admin-token", ip);
     return json({ ok: true, status: action });
   }
 
@@ -1933,6 +1970,7 @@ async function handle(request, env) {
 
     /* row delete nahi - status 'deleted' (data safe, login band) */
     await env.DB.prepare("UPDATE registrations SET status = 'deleted' WHERE email = ?").bind(email).run();
+    await audit(env, "registration.delete", email, null, "admin-token", ip);
     return json({ ok: true, deleted: email, message: "Trainee deactivated. Record kept for history." });
   }
 
@@ -1943,6 +1981,18 @@ async function handle(request, env) {
     await ensureSessionTables(env);
     const r = await env.DB.prepare("SELECT email, name, cits_no, institute, deleted_at FROM deleted_registrations ORDER BY deleted_at DESC LIMIT 200").all();
     return json({ deleted: r.results || [] });
+  }
+
+  if (method === "GET" && p === "/api/admin/audit") {
+    if (await tooMany(env, "admin-audit:" + ip, 30, 60 * 1000)) {
+      return json({ error: "Too many requests. Slow down." }, 429);
+    }
+    await ensureSessionTables(env);
+    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 100));
+    const r = await env.DB.prepare(
+      "SELECT at, actor, action, target, detail, ip FROM admin_audit ORDER BY id DESC LIMIT ?"
+    ).bind(limit).all();
+    return json({ entries: r.results || [] });
   }
 
   if (method === "POST" && p === "/api/admin/restore") {
@@ -1977,6 +2027,7 @@ async function handle(request, env) {
     await env.DB.prepare("DELETE FROM deleted_registrations WHERE email = ?").bind(email).run();
     await bumpSessionVersion(env, email);
     await bfClear(env, "acct:" + email);
+    await audit(env, "registration.restore", email, null, "admin-token", ip);
     return json({ ok: true, restored: email });
   }
 
@@ -1988,6 +2039,11 @@ async function handle(request, env) {
     if (!name) return json({ error: "Enter the name" }, 400);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "Email is not valid" }, 400);
     if (mobile.length !== 10) return json({ error: "Enter a 10 digit mobile number" }, 400);
+    if (tooLong(name, 120) || tooLong(email, 254) || tooLong(b.address, 500) || tooLong(b.citsRegNo, 30) ||
+        tooLong(b.trade, 100) || tooLong(b.gender, 20) || tooLong(b.institute, 160) ||
+        tooLong(b.instituteAddress, 120)) {
+      return json({ error: "One or more fields are too long" }, 400);
+    }
 
     await env.DB.prepare(
       `INSERT INTO registrations
@@ -2003,6 +2059,7 @@ async function handle(request, env) {
            String(b.institute || "").trim(), String(b.instituteAddress || "").trim(),
            new Date().toISOString()).run();
 
+    await audit(env, "registration.create", email, { name }, "admin-token", ip);
     return json({ ok: true, status: "approved" });
   }
 
@@ -2011,7 +2068,7 @@ async function handle(request, env) {
     const now = new Date().toISOString();
     const stmts = [];
 
-    for (const t of b.trainees || []) {
+    for (const t of (Array.isArray(b.trainees) ? b.trainees.slice(0, 1000) : [])) {
       if (!t || !t.id) continue;
       stmts.push(env.DB.prepare(
         `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
@@ -2023,7 +2080,7 @@ async function handle(request, env) {
              Number(t.totalLeaveDays || 12), t.active === false ? 0 : 1, now));
     }
 
-    for (const r of b.attendance || []) {
+    for (const r of (Array.isArray(b.attendance) ? b.attendance.slice(0, 3000) : [])) {
       if (!r || !r.id) continue;
       stmts.push(env.DB.prepare(
         `INSERT INTO attendance (id, trainee_id, date, in_time, out_time, status, leave_days, source, note, updated_at)
@@ -2035,7 +2092,7 @@ async function handle(request, env) {
              r.status || "PRESENT", Number(r.leaveDays || 0), r.source || "manual", r.note || "", now));
     }
 
-    for (const h of b.holidays || []) {
+    for (const h of (Array.isArray(b.holidays) ? b.holidays.slice(0, 500) : [])) {
       if (!h || !h.date) continue;
       stmts.push(env.DB.prepare("INSERT OR IGNORE INTO holidays (date, name) VALUES (?, ?)")
         .bind(h.date, h.name || "Holiday"));
@@ -2062,6 +2119,10 @@ async function handle(request, env) {
     const counts = await env.DB.prepare(
       "SELECT (SELECT COUNT(*) FROM trainees) AS t, (SELECT COUNT(*) FROM attendance) AS a, (SELECT COUNT(*) FROM holidays) AS h"
     ).first();
+
+    await audit(env, "data.sync", "", {
+      trainees: counts ? counts.t : 0, attendance: counts ? counts.a : 0, holidays: counts ? counts.h : 0
+    }, "admin-token", ip);
 
     return json({
       ok: true,
@@ -2099,13 +2160,16 @@ async function handle(request, env) {
     const name = String(b.name || "").trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "Date must be YYYY-MM-DD" }, 400);
     if (!name) return json({ error: "Enter the holiday name" }, 400);
+    if (tooLong(name, 200)) return json({ error: "Holiday name is too long" }, 400);
     await env.DB.prepare("INSERT OR REPLACE INTO holidays (date, name) VALUES (?, ?)").bind(date, name).run();
+    await audit(env, "holiday.save", date, { name }, "admin-token", ip);
     return json({ ok: true, holidays: await allHolidays(env) });
   }
 
   if (method === "DELETE" && p === "/api/holidays") {
     const date = url.searchParams.get("date") || "";
     await env.DB.prepare("DELETE FROM holidays WHERE date = ?").bind(date).run();
+    await audit(env, "holiday.delete", date, null, "admin-token", ip);
     return json({ ok: true, holidays: await allHolidays(env) });
   }
 
@@ -2147,6 +2211,7 @@ async function handle(request, env) {
              g.via || "legacy", g.createdAt || now));
     }
     if (stmts.length) await env.DB.batch(stmts);
+    await audit(env, "data.migrate", "", { migrated: stmts.length }, "admin-token", ip);
     return json({ ok: true, migrated: stmts.length });
   }
 
@@ -2385,7 +2450,7 @@ export default {
           "'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
         res = html(dashboardHtml(nonce), csp);
       } else if (url.pathname.replace(/\/+$/, "") === "/api/diag") {
-        res = json({ version: "2026-12-22-builds", ok: !configProblem(env) });
+        res = json({ version: "2026-12-22-round2", ok: !configProblem(env) });
       } else if (configProblem(env)) {
         console.error("Worker config error:", configProblem(env));
         res = json({ error: "Server configuration error" }, 503);

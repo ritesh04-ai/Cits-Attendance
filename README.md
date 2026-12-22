@@ -198,12 +198,14 @@ Calendar, 80% target and leave allowance adjust automatically.
 | Admin token | Constant-time compare; failed attempts limited to 10 per 15 minutes per IP; valid token clears the counter |
 | CORS | Per-request allowlist from `SITE_URL` origin + default GitHub Pages origin; localhost only when `ALLOW_LOCALHOST=true` |
 | Headers | `X-Frame-Options: DENY`, `nosniff`, HSTS, `no-referrer`, Permissions-Policy, `no-store` |
-| CSP | Worker dashboard uses per-request nonce; `docs/admin.html` and `docs/app.html` use external CSS/JS with strict CSP |
+| CSP | Worker dashboard uses per-request nonce; `docs/admin.html`, `docs/app.html` and `docs/index.html` use external CSS/JS with no inline scripts or inline handlers |
+| Admin audit | Every admin mutation (approve/reject/delete/restore/import/archive/settings/session/holidays/migrate) recorded in `admin_audit` with actor, IP, target and detail; viewable in admin dashboard |
+| Input limits | Request body capped at 256 KB; free-text fields capped server-side (name 120, address 500, email 254, holiday name 200, etc.) |
 | Backup privacy | `/api/admin/backup` excludes password hashes/salts and addresses, masks mobile numbers |
 | Privacy | Screenshots never leave the device — OCR runs in the browser; only parsed rows are sent |
 | Trainee isolation | A trainee can only read their own record |
 
-**CSP note:** static GitHub Pages cannot inject a per-request nonce. `docs/admin.html` and `docs/app.html` therefore use external CSS/JS files with `script-src 'self'`/`style-src 'self'`. `docs/index.html` still has legacy inline script; its CSP comment documents the nonce approach for when it is moved to the Worker.
+**CSP note:** static GitHub Pages cannot inject a per-request nonce or HTTP security headers. `docs/admin.html`, `docs/app.html` and `docs/index.html` therefore use external CSS/JS files and event delegation instead of inline scripts/handlers. `script-src` has no `'unsafe-inline'`. `docs/index.html` keeps `style-src 'unsafe-inline'` only because many elements use inline `style="..."` attributes. Tesseract.js CDN script is pinned to `5.0.5` with a SHA-384 `integrity` hash.
 
 **Note:** the Firebase web API key is a public client key. Restrict it in Google Cloud Console to the site's HTTP referrers, and set a billing budget alert.
 
@@ -264,6 +266,7 @@ Optional vars: `ALLOW_LOCALHOST=true` (local development only; keep unset/false 
 | `archive_attendance` | Archived attendance |
 | `archive_registrations` | Archived registrations |
 | `deleted_registrations` | Backup of deactivated registrations for restore |
+| `admin_audit` | Admin action audit trail (time, actor, action, target, detail, IP) |
 
 Runtime `ensureSessionTables()` creates missing session/archive tables automatically. `cloudflare/schema.sql` documents the full normalized schema.
 
@@ -288,6 +291,7 @@ server/          legacy Node server
 node --check cloudflare/worker.js
 node --check docs/admin.js
 node --check docs/app.js
+node --check docs/index.js
 ```
 
 Open `docs/index.html` in a browser for the site; it talks to the deployed worker.
