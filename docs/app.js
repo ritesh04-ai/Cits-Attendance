@@ -77,6 +77,7 @@ function showDash(dash){
   $("dashView").classList.remove("hide");
   $("outBtn").classList.remove("hide");
   renderDash(dash);
+  loadHolidays();
   window.scrollTo({ top: 0 });
 }
 
@@ -135,6 +136,65 @@ function renderDash(dash){
       "<td>" + esc(x.in || "—") + "</td><td>" + esc(x.out || "—") + "</td>" +
       "<td>" + hrs + "</td><td>" + chip + "</td></tr>";
   }).join("") : '<tr><td colspan="8">No records</td></tr>';
+}
+
+/* 2026 closed holidays - RDSDE / NSTI Mumbai circular (CGE WCC list) */
+const FALLBACK_HOLIDAYS = [
+  { date: "2026-08-26", name: "Id-e-Milad" },
+  { date: "2026-09-04", name: "Janmashtami" },
+  { date: "2026-09-14", name: "Ganesh Chaturthi" },
+  { date: "2026-10-02", name: "Mahatma Gandhi Jayanti" },
+  { date: "2026-10-20", name: "Dussehra (Vijayadashami)" },
+  { date: "2026-11-08", name: "Diwali (Deepavali)" },
+  { date: "2026-11-24", name: "Guru Nanak Jayanti" },
+  { date: "2026-12-25", name: "Christmas Day" },
+  { date: "2027-01-26", name: "Republic Day" },
+  { date: "2027-03-10", name: "Id-ul-Fitr (Ramzan Id)" },
+  { date: "2027-03-23", name: "Holi" },
+  { date: "2027-03-26", name: "Good Friday" },
+  { date: "2027-04-15", name: "Ram Navami" },
+  { date: "2027-04-19", name: "Mahavir Jayanti" },
+  { date: "2027-05-17", name: "Id-ul-Zuha (Bakri Id)" },
+  { date: "2027-05-20", name: "Buddha Purnima" },
+  { date: "2027-06-16", name: "Muharram" }
+];
+
+function renderHolidays(list, box){
+  const todayIso = new Date().toISOString().slice(0, 10);
+  list = (list || []).filter(h => h && h.date && h.date >= todayIso)
+                     .sort((a, b) => a.date < b.date ? -1 : 1)
+                     .slice(0, 6);
+  if (!list.length){
+    box.innerHTML = '<div class="hempty">No upcoming holidays.</div>';
+    return;
+  }
+  box.innerHTML = list.map(h => {
+    const dt = new Date(h.date + 'T00:00:00');
+    const day = String(dt.getDate()).padStart(2, "0");
+    const mon = MON[dt.getMonth()];
+    const full = dt.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    return '<div class="hol"><b>' + day + ' ' + mon + '</b>' +
+           '<div class="nm">' + esc(h.name) + '</div>' +
+           '<div class="sub">' + esc(full) + '</div></div>';
+  }).join("");
+}
+
+async function loadHolidays(){
+  const box = $("holList");
+  if (!box) return;
+  try{
+    const r = await fetch(API + "/api/holidays", { method: "GET" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    renderHolidays(d.holidays || [], box);
+  }catch(e){
+    renderHolidays(upcomingFallback(), box);
+  }
+}
+
+function upcomingFallback(){
+  const today = new Date().toISOString().slice(0, 10);
+  return FALLBACK_HOLIDAYS.filter(h => h.date >= today);
 }
 
 async function loadMonth(m){

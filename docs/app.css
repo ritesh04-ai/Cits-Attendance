@@ -52,6 +52,13 @@ input:focus,select:focus{border-color:var(--navy)}
 .filelabel input{display:none}
 .savebtn{height:44px;padding:0 16px;border:0;border-radius:11px;background:var(--navy);color:#fff;font-weight:800;font-size:13px;cursor:pointer}
 .delbtn{background:#FDECEA;color:#B42318}
+.holidays{margin-top:12px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.hrow{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.hlist{display:flex;flex-wrap:wrap;gap:8px}
+.hol{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:140px;font-size:12.5px}
+.hol b{display:block;color:var(--ink);font-size:15px}
+.hol .sub{font-size:11px;color:var(--muted);margin-top:2px}
+.hempty{font-size:13px;color:var(--muted)}
 .monthbar{display:flex;align-items:center;gap:8px;margin-top:16px}
 .monthbar label{margin:0;font-size:12px}
 .monthbar select{height:36px;width:auto;font-size:13px;font-weight:700}
