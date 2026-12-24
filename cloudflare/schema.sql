@@ -141,6 +141,23 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   ip     TEXT
 );
 
+-- per-session revocation (worker ensureSessionTables bhi banata hai)
+CREATE TABLE IF NOT EXISTS user_sessions (
+  jti        TEXT PRIMARY KEY,
+  email      TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_email ON user_sessions(email);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  jti        TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS deleted_registrations (
   email          TEXT PRIMARY KEY,
   name           TEXT,

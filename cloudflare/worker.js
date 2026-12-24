@@ -325,7 +325,7 @@ async function checkPassword(password, saltHex, stored) {
 
 /* D1-backed sliding-window rate limit; DB fail ho to block nahi */
 const RL = new Map();
-async function tooMany(env, key, max, windowMs) {
+async function rateHit(env, key, max, windowMs) {
   const now = Date.now();
   try {
     const row = await env.DB.prepare("SELECT value FROM kv WHERE key = ?").bind("rl:" + key).first();
@@ -338,11 +338,14 @@ async function tooMany(env, key, max, windowMs) {
     await env.DB.prepare(
       "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     ).bind("rl:" + key, JSON.stringify(keep)).run();
-    return arr.length > max;
+    return { limited: arr.length > max, count: arr.length };
   } catch (e) {
     /* DB fail ho to block na karo */
-    return false;
+    return { limited: false, count: 0 };
   }
+}
+async function tooMany(env, key, max, windowMs) {
+  return (await rateHit(env, key, max, windowMs)).limited;
 }
 
 function b64urlToBytes(str) {
@@ -408,7 +411,8 @@ async function firebaseLookup(env, idToken) {
     emailVerified: payload.email_verified === true,
     name: payload.name || "",
     picture: payload.picture || "",
-    localId: payload.user_id || payload.sub || ""
+    localId: payload.user_id || payload.sub || "",
+    authTime: Number(payload.auth_time || 0)
   };
 }
 
@@ -420,11 +424,32 @@ async function verifyMobileToken(env, idToken, mobile) {
   return verified;
 }
 
+/* Logout/account delete ke baad purane Firebase ID tokens (jinka auth_time logout se
+   pehle ka hai) reject hote hain - server-side token revocation. */
+async function authWasRevoked(env, email, authTime) {
+  try {
+    const row = await env.DB.prepare("SELECT value FROM kv WHERE key = ?")
+      .bind("authrevoked:" + String(email).toLowerCase()).first();
+    if (!row || !row.value) return false;
+    const at = Number(row.value) || 0;
+    const t = Number(authTime || 0);
+    if (!t) return true;
+    return t * 1000 <= at;
+  } catch (e) { return false; }
+}
+
 async function verifyGoogleToken(env, idToken) {
   const u = await firebaseLookup(env, idToken);
   if (!u.email) throw new Error("Google account has no email");
   if (u.emailVerified === false) throw new Error("Google email is not verified");
-  return { email: String(u.email).toLowerCase(), name: u.name || "", picture: u.picture || "" };
+  const email = String(u.email).toLowerCase();
+  if (await authWasRevoked(env, email, u.authTime)) {
+    throw new Error("Session was signed out. Please sign in again.");
+  }
+  return {
+    email: email, name: u.name || "",
+    picture: u.picture || "", authTime: Number(u.authTime || 0)
+  };
 }
 
 
@@ -514,10 +539,25 @@ async function bumpSessionVersion(env, email) {
   } catch (e) {}
 }
 
+/* Per-session revocation: har session ka jti server-side row me hota hai.
+   Logout par wahi row revoke hota hai, isliye chori hua token bhi turant band. */
+const SESSION_TTL_MS = 24 * 3600 * 1000;          /* 24 ghante */
+const ADMIN_SESSION_TTL_MS = 12 * 3600 * 1000;    /* browser admin session 12 ghante max */
+
 async function makeSession(env, email) {
-  const exp = Date.now() + 7 * 24 * 3600 * 1000;
-  const sv = await sessionVersion(env, email);
-  const body = String(email).toLowerCase() + "|" + exp + "|" + sv;
+  await ensureSessionTables(env);
+  const mail = String(email).toLowerCase();
+  const now = Date.now();
+  const exp = now + SESSION_TTL_MS;
+  const sv = await sessionVersion(env, mail);
+  const jti = randomHex(16);
+  await env.DB.prepare(
+    "INSERT INTO user_sessions (jti, email, created_at, expires_at) VALUES (?,?,?,?)"
+  ).bind(jti, mail, new Date(now).toISOString(), exp).run();
+  try {
+    await env.DB.prepare("DELETE FROM user_sessions WHERE expires_at < ?").bind(now - 24 * 3600 * 1000).run();
+  } catch (e) {}
+  const body = mail + "|" + exp + "|" + sv + "|" + jti;
   const secret = sessionSecret(env);
   const sig = (await hmacHex(secret, body)).slice(0, 32);
   return btoa(body).replace(/=+$/, "") + "." + sig;
@@ -529,24 +569,93 @@ async function readSession(env, token) {
     if (parts.length !== 2) return null;
     const body = atob(parts[0]);
     const segs = body.split("|");
-    if (segs.length < 2) return null;
+    if (segs.length !== 4) return null;
     const email = segs[0];
     const exp = Number(segs[1]);
-    const sv = segs.length > 2 ? String(segs[2]) : "0";
-    if (!email || !exp || exp < Date.now()) return null;
-    const curSv = await sessionVersion(env, email);
-    if (sv !== curSv) return null;   /* password badla - purana session band */
+    const sv = segs[2];
+    const jti = segs[3];
+    if (!email || !exp || exp < Date.now() || !jti) return null;
     const secret = sessionSecret(env);
     const want = (await hmacHex(secret, body)).slice(0, 32);
-    return safeEqual(want, parts[1]) ? email : null;
+    if (!safeEqual(want, parts[1])) return null;
+    const curSv = await sessionVersion(env, email);
+    if (sv !== curSv) return null;   /* password badla - purana session band */
+    await ensureSessionTables(env);
+    const row = await env.DB.prepare(
+      "SELECT email, expires_at, revoked_at FROM user_sessions WHERE jti = ?"
+    ).bind(jti).first();
+    if (!row || row.revoked_at || Number(row.expires_at) < Date.now()) return null;
+    if (String(row.email || "").toLowerCase() !== email) return null;
+    return { email: email, jti: jti };
   } catch (e) { return null; }
+}
+
+async function revokeSessionByJti(env, jti) {
+  try {
+    await ensureSessionTables(env);
+    await env.DB.prepare(
+      "UPDATE user_sessions SET revoked_at = ? WHERE jti = ? AND revoked_at IS NULL"
+    ).bind(new Date().toISOString(), String(jti || "")).run();
+    return true;
+  } catch (e) { return false; }
+}
+
+/* Admin browser session: APP_TOKEN ko browser me store karne ke bajaye short-lived,
+   server-revocable session token (logout/lock par turant band). Raw APP_TOKEN API
+   clients ke liye alag se valid rehta hai. */
+async function makeAdminSession(env) {
+  await ensureSessionTables(env);
+  const now = Date.now();
+  const exp = now + ADMIN_SESSION_TTL_MS;
+  const jti = randomHex(16);
+  await env.DB.prepare(
+    "INSERT INTO admin_sessions (jti, created_at, expires_at) VALUES (?,?,?)"
+  ).bind(jti, new Date(now).toISOString(), exp).run();
+  try {
+    await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").bind(now - 24 * 3600 * 1000).run();
+  } catch (e) {}
+  const body = "admin|" + exp + "|" + jti;
+  const sig = (await hmacHex(sessionSecret(env), "adm:" + body)).slice(0, 32);
+  return "sa." + btoa(body).replace(/=+$/, "") + "." + sig;
+}
+
+async function readAdminSession(env, token) {
+  try {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 3 || parts[0] !== "sa") return null;
+    const body = atob(parts[1]);
+    const segs = body.split("|");
+    if (segs.length !== 3 || segs[0] !== "admin") return null;
+    const exp = Number(segs[1]);
+    const jti = segs[2];
+    if (!exp || exp < Date.now() || !jti) return null;
+    const want = (await hmacHex(sessionSecret(env), "adm:" + body)).slice(0, 32);
+    if (!safeEqual(want, parts[2])) return null;
+    await ensureSessionTables(env);
+    const row = await env.DB.prepare(
+      "SELECT expires_at, revoked_at FROM admin_sessions WHERE jti = ?"
+    ).bind(jti).first();
+    if (!row || row.revoked_at || Number(row.expires_at) < Date.now()) return null;
+    return { jti: jti, exp: exp };
+  } catch (e) { return null; }
+}
+
+async function revokeAdminSession(env, token) {
+  const as = await readAdminSession(env, token);
+  if (!as) return false;
+  try {
+    await env.DB.prepare(
+      "UPDATE admin_sessions SET revoked_at = ? WHERE jti = ? AND revoked_at IS NULL"
+    ).bind(new Date().toISOString(), as.jti).run();
+    return true;
+  } catch (e) { return false; }
 }
 
 /* Firebase token ya session token - dono chalte hain */
 async function whoami(env, b) {
   if (b && b.session) {
-    const e = await readSession(env, b.session);
-    if (e) return { email: e, name: "", picture: "" };
+    const s = await readSession(env, b.session);
+    if (s) return { email: s.email, name: "", picture: "" };
   }
   return await verifyGoogleToken(env, String((b && b.idToken) || ""));
 }
@@ -560,7 +669,9 @@ const SESSION_DEFAULT = {
   archive_after: "2027-07-31"
 };
 
+let SESSION_TABLES_READY = false;
 async function ensureSessionTables(env) {
+  if (SESSION_TABLES_READY) return;
   await env.DB.batch([
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS sessions (
       code TEXT PRIMARY KEY, start_date TEXT NOT NULL, end_date TEXT NOT NULL,
@@ -580,11 +691,23 @@ async function ensureSessionTables(env) {
       attendance_count INTEGER, registrations_count INTEGER, payload TEXT)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT,
-      action TEXT NOT NULL, target TEXT, detail TEXT, ip TEXT)`)
+      action TEXT NOT NULL, target TEXT, detail TEXT, ip TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS user_sessions (
+      jti TEXT PRIMARY KEY, email TEXT NOT NULL, created_at TEXT NOT NULL,
+      expires_at INTEGER NOT NULL, revoked_at TEXT)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_sessions (
+      jti TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+      expires_at INTEGER NOT NULL, revoked_at TEXT)`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_user_sessions_email ON user_sessions(email)")
   ]);
+  SESSION_TABLES_READY = true;
 }
 
-/* admin actions ka audit trail - fail ho to main action block na ho */
+/* Audit trail: security + admin events. Fail ho to main action block na ho, lekin
+   failure state admin stats me dikhti hai. Retention: 90 din ya last 5000 rows. */
+const AUDIT_RETENTION_DAYS = 90;
+const AUDIT_RETENTION_ROWS = 5000;
+let AUDIT_STATE = { ok: true, lastFailureAt: null, failures: 0 };
 async function audit(env, action, target, detail, actor, ip) {
   try {
     await ensureSessionTables(env);
@@ -598,7 +721,14 @@ async function audit(env, action, target, detail, actor, ip) {
       detail ? JSON.stringify(detail).slice(0, 1000) : "",
       String(ip || "").slice(0, 64)
     ).run();
+    const cutoff = new Date(Date.now() - AUDIT_RETENTION_DAYS * 24 * 3600 * 1000).toISOString();
+    await env.DB.prepare("DELETE FROM admin_audit WHERE at < ?").bind(cutoff).run();
+    await env.DB.prepare(
+      "DELETE FROM admin_audit WHERE id NOT IN (SELECT id FROM admin_audit ORDER BY id DESC LIMIT ?)"
+    ).bind(AUDIT_RETENTION_ROWS).run();
+    AUDIT_STATE = { ok: true, lastFailureAt: AUDIT_STATE.lastFailureAt, failures: AUDIT_STATE.failures };
   } catch (e) {
+    AUDIT_STATE = { ok: false, lastFailureAt: new Date().toISOString(), failures: AUDIT_STATE.failures + 1 };
     console.error("Audit log failed", e && e.message ? e.message : e);
   }
 }
@@ -1040,6 +1170,41 @@ async function buildSummary(env, month) {
   return { month, workingDays: totalWorking, rows };
 }
 
+/* Non-admin response me internal trainee id / email / mobile nahi bhejte */
+function publicRow(r) {
+  if (!r) return r;
+  const out = Object.assign({}, r);
+  delete out.id;
+  delete out.email;
+  delete out.mobile;
+  return out;
+}
+
+/* limit/offset pagination - max page size cap ke saath */
+function pageParams(url, defLimit, maxLimit) {
+  const rawLimit = Number(url.searchParams.get("limit"));
+  const rawOffset = Number(url.searchParams.get("offset"));
+  const limit = Math.min(maxLimit, Math.max(1, Number.isFinite(rawLimit) && rawLimit > 0 ? Math.floor(rawLimit) : defLimit));
+  const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+  return { limit, offset };
+}
+
+function escHtml(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* admin token / session failures: shared 10-per-15min lockout per IP + audit.
+   Lockout audit sirf threshold cross hote waqt (har 429 par nahi - log flood se bachao). */
+async function adminAuthFail(env, ip, target) {
+  const hit = await rateHit(env, "admin:" + ip, 10, 15 * 60 * 1000);
+  if (hit.limited) {
+    if (hit.count === 11) await audit(env, "admin.auth.locked", target || "", null, "anonymous", ip);
+    return json({ error: "Too many admin attempts. Try again in 15 minutes." }, 429);
+  }
+  await audit(env, "admin.auth.fail", target || "", null, "anonymous", ip);
+  return json({ error: "unauthorized" }, 401);
+}
+
 /* ------------------------------------------------------------ routes */
 
 async function handle(request, env) {
@@ -1075,7 +1240,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-22-round2", ok: true });
+    return json({ version: "2026-12-23-round3", ok: true });
   }
 
   const body = async () => {
@@ -1100,6 +1265,7 @@ async function handle(request, env) {
   if (method === "POST" && p === "/api/register") {
     if (await tooMany(env, "reg:" + ip, 8, 10 * 60 * 1000)) return json({ error: "Too many attempts. Please try again in a few minutes." }, 429);
     const b = await body();
+    if (b.consent !== true) return json({ error: "Please accept the Privacy Policy and Terms to register" }, 400);
     const name = String(b.name || "").trim();
     const address = String(b.address || "").trim();
     const citsNo = String(b.citsRegNo || "").trim();
@@ -1168,6 +1334,7 @@ async function handle(request, env) {
       try { await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run(); } catch (e2) {}
       return json({ error: "Could not send verification email. Please try again later." }, 502);
     }
+    await audit(env, "registration.start", email, { via: "web" }, "anonymous", ip);
     return json({ ok: true, message: "OTP sent to " + email });
   }
 
@@ -1236,6 +1403,8 @@ async function handle(request, env) {
 
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(email).run();
     await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("otptry:" + email).run();
+    const regMail = String(pl.email || email).toLowerCase();
+    await audit(env, "registration.verify", regMail, { via: "email-otp" }, regMail, ip);
     return json({ ok: true, status: "pending", message: "Email verified. Registration is pending admin approval." });
   }
 
@@ -1266,6 +1435,7 @@ async function handle(request, env) {
       console.error("Verification link mail failed", e && e.message ? e.message : e);
       return json({ error: "Could not send verification email. Please try again later." }, 502);
     }
+    await audit(env, "registration.link", email, null, "anonymous", ip);
     return json({ ok: true, message: "Verification link sent to " + email });
   }
 
@@ -1315,7 +1485,133 @@ async function handle(request, env) {
 
     await env.DB.prepare("DELETE FROM links WHERE token = ?").bind(token).run();
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(link.email).run();
+    const linkMail = String(pl.email || link.email).toLowerCase();
+    await audit(env, "registration.verify", linkMail, { via: "email-link" }, linkMail, ip);
     return json({ ok: true, status: "pending", message: "Email verified. Registration is pending admin approval." });
+  }
+
+  /* Logout: password session ka jti row revoke + Firebase ID token ke liye
+     server-side auth_time marker (purane tokens turant band). */
+  if (method === "POST" && p === "/api/logout") {
+    if (await tooMany(env, "logout:" + ip, 60, 10 * 60 * 1000)) return json({ ok: true });
+    const b = await body();
+    let actor = "anonymous";
+    if (b.session) {
+      const s = await readSession(env, String(b.session));
+      if (s) { await revokeSessionByJti(env, s.jti); actor = s.email; }
+    }
+    if (b.idToken) {
+      try {
+        const g = await verifyGoogleToken(env, String(b.idToken));
+        await env.DB.prepare(
+          "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        ).bind("authrevoked:" + g.email, String(Date.now())).run();
+        actor = g.email;
+      } catch (e) {}
+    }
+    if (actor !== "anonymous") await audit(env, "auth.logout", actor, null, actor, ip);
+    return json({ ok: true });
+  }
+
+  /* Self-service account + data deletion (re-auth required) */
+  if (method === "POST" && p === "/api/account/delete") {
+    if (await tooMany(env, "acctdel:" + ip, 5, 15 * 60 * 1000)) {
+      return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
+    }
+    const b = await body();
+    if (String(b.confirm || "") !== "DELETE") {
+      return json({ error: "Type DELETE to confirm account deletion" }, 400);
+    }
+    let email = null, via = null;
+    if (b.session) {
+      const s = await readSession(env, String(b.session));
+      if (!s) return json({ error: "Session expired. Please sign in again." }, 401);
+      const row = await env.DB.prepare("SELECT email, pass_hash, pass_salt FROM registrations WHERE email = ?")
+        .bind(s.email).first();
+      if (!row || !row.pass_hash) {
+        return json({ error: "Password confirmation is not available for this account. Sign in with Google to confirm." }, 400);
+      }
+      const pw = String(b.password || "");
+      if (!pw) return json({ error: "Enter your password to confirm deletion" }, 400);
+      const okPass = await checkPassword(pw, String(row.pass_salt || ""), row.pass_hash);
+      if (!okPass) {
+        const r2 = await bfFail(env, "acct:" + s.email);
+        await audit(env, "account.delete.fail", s.email, { reason: "bad_password" }, s.email, ip);
+        return json({ error: r2.locked ? "Too many wrong passwords. Try again in 15 minutes." : "Incorrect password." }, r2.locked ? 429 : 401);
+      }
+      await bfClear(env, "acct:" + s.email);
+      email = s.email; via = "password";
+    } else {
+      const idTok = String(b.idToken || "");
+      if (!idTok) return json({ error: "Sign in again to confirm deletion." }, 401);
+      let g;
+      try { g = await verifyGoogleToken(env, idTok); }
+      catch (e) { return json({ error: e.message }, 401); }
+      const fresh = g.authTime && (Date.now() - g.authTime * 1000) <= 10 * 60 * 1000;
+      if (!fresh) {
+        return json({ error: "Please re-authenticate with Google to confirm deletion.", reauth: true }, 401);
+      }
+      email = g.email; via = "google";
+    }
+
+    await ensureSessionTables(env);
+    const mail = String(email).toLowerCase();
+
+    /* archived backups ke JSON payload me se bhi is user ki rows nikaalo (best effort) */
+    try {
+      const ab = await env.DB.prepare("SELECT id, payload FROM archive_backups").all();
+      for (const row of (ab.results || [])) {
+        let pl; try { pl = JSON.parse(row.payload); } catch (e) { continue; }
+        if (!pl || typeof pl !== "object") continue;
+        let changed = false;
+        for (const k of ["attendance", "registrations"]) {
+          if (!Array.isArray(pl[k])) continue;
+          const kept = pl[k].filter((x) => String((x && x.email) || "").toLowerCase() !== mail);
+          if (kept.length !== pl[k].length) { pl[k] = kept; changed = true; }
+        }
+        if (changed) {
+          await env.DB.prepare(
+            "UPDATE archive_backups SET payload = ?, attendance_count = ?, registrations_count = ? WHERE id = ?"
+          ).bind(JSON.stringify(pl), Array.isArray(pl.attendance) ? pl.attendance.length : 0,
+                 Array.isArray(pl.registrations) ? pl.registrations.length : 0, row.id).run();
+        }
+      }
+    } catch (e) { console.error("Archive backup scrub failed", e && e.message ? e.message : e); }
+
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM attendance WHERE trainee_id IN (SELECT id FROM trainees WHERE lower(email) = ?)").bind(mail),
+      env.DB.prepare("DELETE FROM trainees WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare("DELETE FROM registrations WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare("DELETE FROM deleted_registrations WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare("DELETE FROM archive_attendance WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare("DELETE FROM archive_registrations WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare("DELETE FROM otp WHERE lower(email) = ? OR lower(email) = ?").bind(mail, "reset:" + mail),
+      env.DB.prepare("DELETE FROM links WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare("DELETE FROM users WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare("DELETE FROM user_sessions WHERE lower(email) = ?").bind(mail),
+      env.DB.prepare(
+        "DELETE FROM kv WHERE key IN (?,?,?,?,?,?,?,?)"
+      ).bind("sv:" + mail, "bf:acct:" + mail, "rsttry:" + mail, "otptry:" + mail,
+             "rl:reg-email:" + mail, "rl:rste-email:" + mail, "rl:link-email:" + mail, "rl:reset:" + mail),
+      /* purane audit rows me email/name na rahe - action/actor/time rehne dete hain */
+      env.DB.prepare("UPDATE admin_audit SET target = 'deleted-account', detail = '' WHERE lower(target) = ?").bind(mail),
+      /* purane Firebase ID tokens bhi band */
+      env.DB.prepare("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind("authrevoked:" + mail, String(Date.now()))
+    ]);
+
+    await audit(env, "account.delete", "deleted-account", { via: via }, "self", ip);
+
+    /* admin ko best-effort notify karo */
+    try {
+      const to = adminEmails(env)[0];
+      if (to && env.BREVO_API_KEY) {
+        await sendMail(env, to, "CITS Attendance - account deleted",
+          "A user deleted their account and data via self-service.\nEmail: " + mail + "\nMethod: " + via);
+      }
+    } catch (e) { /* mail fail ho to deletion undo nahi */ }
+
+    return json({ ok: true, message: "Your account and attendance data have been deleted." });
   }
 
   if (method === "POST" && p === "/api/password-login") {
@@ -1353,6 +1649,9 @@ async function handle(request, env) {
     }
     if (!okPass) {
       const r2 = await bfFail(env, acctKey);
+      await audit(env, r2.locked ? "auth.login.locked" : "auth.login.fail",
+        row && row.email ? String(row.email).toLowerCase() : ident,
+        { locked: r2.locked }, "anonymous", ip);
       if (r2.locked) return json({ error: "Too many wrong passwords. Try again in 15 minutes." }, 429);
       /* missing account aur galat password - same status + same message */
       return json({ error: "Incorrect email/mobile or password." }, 401);
@@ -1385,12 +1684,12 @@ async function handle(request, env) {
       const mail = String(row.email).toLowerCase();
       let t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(mail).first();
       if (!t) {
-        /* purane registration ke liye trainee record khud banao */
+        /* purane registration ke liye trainee record khud banao - naya ID random UUID */
         await env.DB.prepare(
           `INSERT INTO trainees (id, name, roll, batch, email, mobile, total_leave, active, updated_at)
            VALUES (?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO NOTHING`
-        ).bind("reg:" + mail, row.name || "", row.cits_no || "", row.trade || "", mail,
+        ).bind(crypto.randomUUID(), row.name || "", row.cits_no || "", row.trade || "", mail,
                row.mobile || "", SESSION_ALLOWED_LEAVE, 1, new Date().toISOString()).run();
         t = await env.DB.prepare("SELECT * FROM trainees WHERE lower(email) = ?").bind(mail).first();
       }
@@ -1400,11 +1699,15 @@ async function handle(request, env) {
       dashErr = "Could not load dashboard data.";
     }
     if (!dash) dash = minimalDash(row);
+    const loginMail = String(row.email).toLowerCase();
+    const sessionToken = await makeSession(env, row.email);
+    await audit(env, "auth.login", loginMail, { method: "password" }, loginMail, ip);
+    const pubMine = mine ? publicRow(mine) : null;
     return json({
       ok: true,
       user: { email: row.email, name: row.name, isAdmin: false },
-      session: await makeSession(env, row.email),
-      summary: { ...summary, rows: mine ? [mine] : [] }, mine, dash, dashErr,
+      session: sessionToken,
+      summary: { ...summary, rows: pubMine ? [pubMine] : [] }, mine: pubMine, dash, dashErr,
       holidays: await allHolidays(env)
     });
   }
@@ -1433,6 +1736,7 @@ async function handle(request, env) {
     const acctMail = String(row.email).toLowerCase();
     await bumpSessionVersion(env, acctMail);
     await bfClear(env, "acct:" + acctMail);
+    await audit(env, "auth.password_reset", acctMail, { via: "mobile" }, acctMail, ip);
     return json({ ok: true, message: "Password updated. You can sign in now." });
   }
 
@@ -1468,6 +1772,7 @@ async function handle(request, env) {
       await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(otpKey).run();
       return json({ error: "Could not send the email. Try again later." }, 502);
     }
+    await audit(env, "auth.password_reset.request", email, { via: "email" }, "anonymous", ip);
     return json({ ok: true, message: "If this email is registered, an OTP has been sent." });
   }
 
@@ -1521,6 +1826,7 @@ async function handle(request, env) {
     await env.DB.prepare("DELETE FROM otp WHERE email = ?").bind(key).run();
     await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("bf:acct:" + email).run();
     await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("rsttry:" + email).run();
+    await audit(env, "auth.password_reset", email, { via: "email" }, email, ip);
     return json({ ok: true, message: "Password updated. You can sign in now." });
   }
 
@@ -1533,6 +1839,7 @@ async function handle(request, env) {
     try {
       guser = await verifyGoogleToken(env, String(b.idToken || ""));
     } catch (e) {
+      await audit(env, "auth.login.fail", "google", { method: "google", reason: "invalid_token" }, "anonymous", ip);
       return json({ error: e.message }, 401);
     }
     const admins = adminEmails(env);
@@ -1541,8 +1848,12 @@ async function handle(request, env) {
     if (!isAdmin) {
       const ident = guser.email.toLowerCase();
       const reg = await getRegistration(env, ident, "");
-      if (!reg) return json({ error: "Please register first on the website." }, 403);
+      if (!reg) {
+        await audit(env, "auth.login.fail", ident, { method: "google", reason: "not_registered" }, "anonymous", ip);
+        return json({ error: "Please register first on the website." }, 403);
+      }
       if (reg.status !== "approved") {
+        await audit(env, "auth.login.fail", ident, { method: "google", reason: reg.status || "not_approved" }, "anonymous", ip);
         return json({
           error: reg.status === "rejected"
             ? "Your registration was rejected. Please contact the admin."
@@ -1560,10 +1871,12 @@ async function handle(request, env) {
     const month = todayIso().slice(0, 7);
     const summary = await buildSummary(env, month);
     const mine = isAdmin ? null : summary.rows.find((r) => (r.email || "").toLowerCase() === guser.email) || null;
+    const pubMine = mine ? publicRow(mine) : null;
+    await audit(env, "auth.login", guser.email, { method: "google" }, guser.email, ip);
     return json({
       ok: true,
       user: { email: guser.email, name: guser.name, isAdmin },
-      summary: isAdmin ? summary : { ...summary, rows: mine ? [mine] : [] }, mine,
+      summary: isAdmin ? summary : { ...summary, rows: pubMine ? [pubMine] : [] }, mine: pubMine,
       holidays: await allHolidays(env)
     });
   }
@@ -1596,9 +1909,14 @@ async function handle(request, env) {
     const histBlock = await assertApproved(env, guser.email);
     if (histBlock) return json({ error: histBlock }, 403);
     await ensureSessionTables(env);
+    const { limit, offset } = pageParams(url, 1000, 2000);
+    const histMail = String(guser.email).toLowerCase();
+    const totalRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM archive_attendance WHERE lower(email) = ?"
+    ).bind(histMail).first();
     const r = await env.DB.prepare(
-      "SELECT session, date, in_time, out_time, status FROM archive_attendance WHERE lower(email) = ? ORDER BY date DESC LIMIT 2000"
-    ).bind(String(guser.email).toLowerCase()).all();
+      "SELECT session, date, in_time, out_time, status FROM archive_attendance WHERE lower(email) = ? ORDER BY date DESC LIMIT ? OFFSET ?"
+    ).bind(histMail, limit, offset).all();
     const rows = r.results || [];
     const bySession = {};
     rows.forEach(function (x) {
@@ -1610,7 +1928,12 @@ async function handle(request, env) {
       else if (st === "LEAVE") bySession[k].leave++;
       bySession[k].days.push({ date: x.date, in: x.in_time || "", out: x.out_time || "", status: st });
     });
-    return json({ ok: true, history: Object.keys(bySession).sort().reverse().map(function (k) { return bySession[k]; }) });
+    const histTotal = Number(totalRow && totalRow.n) || 0;
+    return json({
+      ok: true,
+      history: Object.keys(bySession).sort().reverse().map(function (k) { return bySession[k]; }),
+      total: histTotal, limit, offset, hasMore: offset + rows.length < histTotal
+    });
   }
 
   if (method === "POST" && p === "/api/my-attendance/save") {
@@ -1721,35 +2044,64 @@ async function handle(request, env) {
     if (!t) return json({ error: "No trainee record linked to this email" }, 404);
     return json({
       ok: true,
-      summary: Object.assign({}, summary, { rows: summary.rows.filter((r) => r.id === t.id) }),
+      summary: Object.assign({}, summary, { rows: summary.rows.filter((r) => r.id === t.id).map(publicRow) }),
       holidays: await allHolidays(env)
     });
   }
 
   /* ---------------- admin ---------------- */
 
-  /* admin token brute-force lockout - only count failed attempts */
-  const token = request.headers.get("x-auth-token");
-  if (!tokenOk(token, env.APP_TOKEN)) {
-    if (await tooMany(env, "admin:" + ip, 10, 15 * 60 * 1000)) {
-      return json({ error: "Too many admin attempts. Try again in 15 minutes." }, 429);
+  /* Admin browser login: raw APP_TOKEN ko short-lived server session (sa.) se exchange karo */
+  if (method === "POST" && p === "/api/admin/login") {
+    const b = await body();
+    const given = String(b.token || "") || String(request.headers.get("x-auth-token") || "");
+    if (!tokenOk(given, env.APP_TOKEN)) {
+      return await adminAuthFail(env, ip, "admin-login");
     }
-    return json({ error: "unauthorized" }, 401);
+    try { await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("rl:admin:" + ip).run(); } catch (e) {}
+    const sess = await makeAdminSession(env);
+    await audit(env, "admin.login", "browser-session", null, "admin-token", ip);
+    return json({ ok: true, token: sess, expiresIn: ADMIN_SESSION_TTL_MS });
   }
+
+  /* Admin browser logout: sa. session ko server-side revoke karo */
+  if (method === "POST" && p === "/api/admin/logout") {
+    const t = String(request.headers.get("x-auth-token") || "");
+    let revoked = false;
+    if (t && !tokenOk(t, env.APP_TOKEN)) {
+      const as = await readAdminSession(env, t);
+      if (as) revoked = await revokeAdminSession(env, t);
+    }
+    if (revoked) await audit(env, "admin.logout", "browser-session", null, "admin-session", ip);
+    return json({ ok: true });
+  }
+
+  /* admin gate: raw APP_TOKEN (API clients) ya sa. browser session; failed attempts locked */
+  const token = request.headers.get("x-auth-token");
+  const rawTokenOk = tokenOk(token, env.APP_TOKEN);
+  let adminSession = null;
+  if (!rawTokenOk) adminSession = await readAdminSession(env, token);
+  if (!rawTokenOk && !adminSession) {
+    return await adminAuthFail(env, ip, p);
+  }
+  const adminActor = rawTokenOk ? "admin-token" : "admin-session";
   // Valid token - clear any failed attempt count for this IP
   try { await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind("rl:admin:" + ip).run(); } catch (e) {}
 
   if (method === "GET" && p === "/api/registrations") {
+    const { limit, offset } = pageParams(url, 200, 500);
+    const totalRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM registrations").first();
     const r = await env.DB.prepare(
-      "SELECT email, name, cits_no, mobile, trade, gender, institute, institute_city, status, via, created_at FROM registrations ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, created_at DESC"
-    ).all();
-    return json({
-      registrations: (r.results || []).map((x) => ({
-        email: x.email, name: x.name, citsRegNo: x.cits_no, mobile: x.mobile, trade: x.trade,
-        gender: x.gender, institute: x.institute, instituteAddress: x.institute_city,
-        status: x.status, via: x.via, createdAt: x.created_at
-      }))
-    });
+      "SELECT email, name, cits_no, mobile, trade, gender, institute, institute_city, status, via, created_at FROM registrations ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, created_at DESC LIMIT ? OFFSET ?"
+    ).bind(limit, offset).all();
+    const registrations = (r.results || []).map((x) => ({
+      email: x.email, name: x.name, citsRegNo: x.cits_no, mobile: x.mobile, trade: x.trade,
+      gender: x.gender, institute: x.institute, instituteAddress: x.institute_city,
+      status: x.status, via: x.via, createdAt: x.created_at
+    }));
+    const total = Number(totalRow && totalRow.n) || 0;
+    await audit(env, "admin.registrations.list", "", { limit, offset }, adminActor, ip);
+    return json({ registrations, total, limit, offset, hasMore: offset + registrations.length < total });
   }
 
   if (method === "GET" && p === "/api/admin/backup") {
@@ -1781,13 +2133,18 @@ async function handle(request, env) {
         out.tables[tb] = [];
       }
     }
+    await audit(env, "admin.backup.export", "", {
+      registrations: out.tables.registrations.length,
+      trainees: out.tables.trainees.length,
+      attendance: out.tables.attendance.length
+    }, adminActor, ip);
     return json(out);
   }
 
   if (method === "GET" && p === "/api/admin/diag") {
     const cfg = configProblem(env);
     return json({
-      version: "2026-12-22-round2",
+      version: "2026-12-23-round3",
       origin: requestOrigin(request, env),
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -1829,7 +2186,7 @@ async function handle(request, env) {
       "INSERT INTO sessions (code, start_date, end_date, archive_after, active, created_at) VALUES (?,?,?,?,1,?) " +
       "ON CONFLICT(code) DO UPDATE SET start_date=excluded.start_date, end_date=excluded.end_date, archive_after=excluded.archive_after, active=1"
     ).bind(code, start, end, after || end, now).run();
-    await audit(env, "session.set", code, { start, end, archiveAfter: after || end }, "admin-token", ip);
+    await audit(env, "session.set", code, { start, end, archiveAfter: after || end }, adminActor, ip);
     return json({ ok: true, session: { code, start, end, archiveAfter: after || end } });
   }
 
@@ -1843,7 +2200,7 @@ async function handle(request, env) {
     if (!sess) return json({ error: "No session found" }, 404);
     const out = await archiveSession(env, sess, { dryRun: !!b.dryRun });
     if (out && out.error) return json(Object.assign({ ok: false }, out), 500);
-    if (!b.dryRun) await audit(env, "session.archive", sess.code, { counts: out && out.counts }, "admin-token", ip);
+    if (!b.dryRun) await audit(env, "session.archive", sess.code, { counts: out && out.counts }, adminActor, ip);
     return json(Object.assign({ ok: true }, out));
   }
 
@@ -1872,7 +2229,7 @@ async function handle(request, env) {
     const holidayAbsent = await getHolidayMode(env);
     const mobileOtpRequired = await getMobileOtpMode(env);
     const imageOcrEnabled = await getImageOcrMode(env);
-    await audit(env, "settings.update", "", { holidayAbsent, mobileOtpRequired, imageOcrEnabled }, "admin-token", ip);
+    await audit(env, "settings.update", "", { holidayAbsent, mobileOtpRequired, imageOcrEnabled }, adminActor, ip);
     return json({ ok: true, holidayAbsent, mobileOtpRequired, imageOcrEnabled });
   }
 
@@ -1916,7 +2273,14 @@ async function handle(request, env) {
         email: r.email, name: r.name || "", citsNo: r.cits_no || "", mobile: r.mobile || "",
         trade: r.trade || "", institute: r.institute || "", status: r.status || "", createdAt: r.created_at || ""
       })),
-      perInstitute: (perInstitute.results || []).map((x) => ({ institute: x.institute || "—", count: x.n }))
+      perInstitute: (perInstitute.results || []).map((x) => ({ institute: x.institute || "—", count: x.n })),
+      audit: {
+        ok: AUDIT_STATE.ok,
+        lastFailureAt: AUDIT_STATE.lastFailureAt,
+        failures: AUDIT_STATE.failures,
+        retentionDays: AUDIT_RETENTION_DAYS,
+        retentionRows: AUDIT_RETENTION_ROWS
+      }
     });
   }
 
@@ -1939,7 +2303,7 @@ async function handle(request, env) {
     const r = await env.DB.prepare("UPDATE registrations SET status = ?, reviewed_at = ? WHERE email = ?")
       .bind(action, new Date().toISOString(), email).run();
     if (!r.meta || r.meta.changes === 0) return json({ error: "Registration not found" }, 404);
-    await audit(env, action === "approved" ? "registration.approve" : "registration.reject", email, null, "admin-token", ip);
+    await audit(env, action === "approved" ? "registration.approve" : "registration.reject", email, null, adminActor, ip);
     return json({ ok: true, status: action });
   }
 
@@ -1970,7 +2334,7 @@ async function handle(request, env) {
 
     /* row delete nahi - status 'deleted' (data safe, login band) */
     await env.DB.prepare("UPDATE registrations SET status = 'deleted' WHERE email = ?").bind(email).run();
-    await audit(env, "registration.delete", email, null, "admin-token", ip);
+    await audit(env, "registration.delete", email, null, adminActor, ip);
     return json({ ok: true, deleted: email, message: "Trainee deactivated. Record kept for history." });
   }
 
@@ -1979,8 +2343,14 @@ async function handle(request, env) {
       return json({ error: "Too many requests. Slow down." }, 429);
     }
     await ensureSessionTables(env);
-    const r = await env.DB.prepare("SELECT email, name, cits_no, institute, deleted_at FROM deleted_registrations ORDER BY deleted_at DESC LIMIT 200").all();
-    return json({ deleted: r.results || [] });
+    const { limit, offset } = pageParams(url, 100, 500);
+    const totalRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM deleted_registrations").first();
+    const r = await env.DB.prepare(
+      "SELECT email, name, cits_no, institute, deleted_at FROM deleted_registrations ORDER BY deleted_at DESC LIMIT ? OFFSET ?"
+    ).bind(limit, offset).all();
+    const deleted = r.results || [];
+    const total = Number(totalRow && totalRow.n) || 0;
+    return json({ deleted, total, limit, offset, hasMore: offset + deleted.length < total });
   }
 
   if (method === "GET" && p === "/api/admin/audit") {
@@ -1988,11 +2358,14 @@ async function handle(request, env) {
       return json({ error: "Too many requests. Slow down." }, 429);
     }
     await ensureSessionTables(env);
-    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 100));
+    const { limit, offset } = pageParams(url, 100, 500);
+    const totalRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_audit").first();
     const r = await env.DB.prepare(
-      "SELECT at, actor, action, target, detail, ip FROM admin_audit ORDER BY id DESC LIMIT ?"
-    ).bind(limit).all();
-    return json({ entries: r.results || [] });
+      "SELECT at, actor, action, target, detail, ip FROM admin_audit ORDER BY id DESC LIMIT ? OFFSET ?"
+    ).bind(limit, offset).all();
+    const entries = r.results || [];
+    const total = Number(totalRow && totalRow.n) || 0;
+    return json({ entries, total, limit, offset, hasMore: offset + entries.length < total });
   }
 
   if (method === "POST" && p === "/api/admin/restore") {
@@ -2027,7 +2400,7 @@ async function handle(request, env) {
     await env.DB.prepare("DELETE FROM deleted_registrations WHERE email = ?").bind(email).run();
     await bumpSessionVersion(env, email);
     await bfClear(env, "acct:" + email);
-    await audit(env, "registration.restore", email, null, "admin-token", ip);
+    await audit(env, "registration.restore", email, null, adminActor, ip);
     return json({ ok: true, restored: email });
   }
 
@@ -2059,7 +2432,7 @@ async function handle(request, env) {
            String(b.institute || "").trim(), String(b.instituteAddress || "").trim(),
            new Date().toISOString()).run();
 
-    await audit(env, "registration.create", email, { name }, "admin-token", ip);
+    await audit(env, "registration.create", email, { name }, adminActor, ip);
     return json({ ok: true, status: "approved" });
   }
 
@@ -2122,7 +2495,7 @@ async function handle(request, env) {
 
     await audit(env, "data.sync", "", {
       trainees: counts ? counts.t : 0, attendance: counts ? counts.a : 0, holidays: counts ? counts.h : 0
-    }, "admin-token", ip);
+    }, adminActor, ip);
 
     return json({
       ok: true,
@@ -2135,7 +2508,12 @@ async function handle(request, env) {
 
   if (method === "GET" && p === "/api/summary") {
     const month = url.searchParams.get("month") || todayIso().slice(0, 7);
-    return json(await buildSummary(env, month));
+    const out = await buildSummary(env, month);
+    const all = out.rows || [];
+    const total = all.length;
+    const { limit, offset } = pageParams(url, 500, 500);
+    out.rows = all.slice(offset, offset + limit);
+    return json(Object.assign({}, out, { total, limit, offset, hasMore: offset + out.rows.length < total }));
   }
 
   if (method === "GET" && p === "/api/today") {
@@ -2162,14 +2540,14 @@ async function handle(request, env) {
     if (!name) return json({ error: "Enter the holiday name" }, 400);
     if (tooLong(name, 200)) return json({ error: "Holiday name is too long" }, 400);
     await env.DB.prepare("INSERT OR REPLACE INTO holidays (date, name) VALUES (?, ?)").bind(date, name).run();
-    await audit(env, "holiday.save", date, { name }, "admin-token", ip);
+    await audit(env, "holiday.save", date, { name }, adminActor, ip);
     return json({ ok: true, holidays: await allHolidays(env) });
   }
 
   if (method === "DELETE" && p === "/api/holidays") {
     const date = url.searchParams.get("date") || "";
     await env.DB.prepare("DELETE FROM holidays WHERE date = ?").bind(date).run();
-    await audit(env, "holiday.delete", date, null, "admin-token", ip);
+    await audit(env, "holiday.delete", date, null, adminActor, ip);
     return json({ ok: true, holidays: await allHolidays(env) });
   }
 
@@ -2211,7 +2589,7 @@ async function handle(request, env) {
              g.via || "legacy", g.createdAt || now));
     }
     if (stmts.length) await env.DB.batch(stmts);
-    await audit(env, "data.migrate", "", { migrated: stmts.length }, "admin-token", ip);
+    await audit(env, "data.migrate", "", { migrated: stmts.length }, adminActor, ip);
     return json({ ok: true, migrated: stmts.length });
   }
 
@@ -2220,159 +2598,28 @@ async function handle(request, env) {
 
 /* ------------------------------------------------------------ dashboard */
 
-function dashboardHtml(nonce) {
+function dashboardHtml(nonce, env) {
+  const base = String((env && env.SITE_URL) || "https://ritesh04-ai.github.io/Cits-Attendance").replace(/\/+$/, "");
+  const adminUrl = escHtml(base + "/admin.html");
   return `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CITS Attendance - Admin</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CITS Attendance</title>
 <style nonce="${nonce}">
  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F5F8FB;color:#12212E}
- .wrap{max-width:1080px;margin:0 auto;padding:24px 16px 60px}
- h1{font-size:22px;margin:0 0 4px}
- .muted{color:#6B7C8C;font-size:13px}
- .card{background:#fff;border:1px solid #E4ECF3;border-radius:14px;padding:18px;margin-top:16px}
- .card h3{margin:0 0 12px;font-size:15px;color:#0F4C81}
- input,select{padding:9px 11px;border:1px solid #D9E2EC;border-radius:9px;font-size:13px;font-family:inherit}
- button{padding:9px 14px;border:0;border-radius:9px;background:#0F4C81;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
- button.ghost{background:#fff;color:#0F4C81;border:1px solid #C9D8E6}
- table{width:100%;border-collapse:collapse;font-size:13px}
- th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #EDF2F7}
- th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#6B7C8C}
- .p{color:#1E7F4F;font-weight:600}.a{color:#C0392B;font-weight:600}.l{color:#B7791F;font-weight:600}
- .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
- .grow{flex:1;min-width:220px}
- .mb{margin-bottom:10px}
+ .wrap{max-width:560px;margin:0 auto;padding:64px 20px}
+ .card{background:#fff;border:1px solid #E4ECF3;border-radius:16px;padding:28px}
+ h1{font-size:22px;margin:0 0 8px;color:#0F4C81}
+ p{color:#5B6B7A;font-size:14px;line-height:1.55;margin:0 0 18px}
+ a.btn{display:inline-block;background:#0F4C81;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 18px;border-radius:10px}
+ .muted{font-size:12px;color:#7A8A98;margin-top:14px}
 </style></head>
-<body><div class="wrap">
- <h1>CITS Attendance - Admin</h1>
- <div class="muted">Enter the server token and press Load.</div>
-
- <div class="card">
-   <div class="row">
-     <input id="tok" class="grow" placeholder="Server token">
-     <button id="loadBtn">Load</button>
-   </div>
- </div>
-
- <div class="card"><h3>Today's attendance</h3>
-   <table><thead><tr><th>Trainee</th><th>Status</th><th>In</th><th>Out</th></tr></thead>
-   <tbody id="today"><tr><td colspan="4" class="muted">No data</td></tr></tbody></table>
- </div>
-
- <div class="card"><h3>Monthly summary</h3>
-   <div class="row mb">
-     <input id="month" type="month">
-     <span class="muted" id="wd"></span>
-   </div>
-   <table><thead><tr><th>Trainee</th><th>Present</th><th>Absent</th><th>Half</th><th>Late</th><th>Leave used</th><th>Leave left</th></tr></thead>
-   <tbody id="sum"><tr><td colspan="7" class="muted">No data</td></tr></tbody></table>
- </div>
-
- <div class="card"><h3>Registrations (approval)</h3>
-   <table><thead><tr><th>Name</th><th>CITS no.</th><th>Institute</th><th>Mobile</th><th>Email</th><th>Trade</th><th>Status</th><th></th></tr></thead>
-   <tbody id="regs"><tr><td colspan="8" class="muted">No data</td></tr></tbody></table>
- </div>
-
- <div class="card"><h3>CNDGT holidays</h3>
-   <div class="row mb">
-     <input id="hdate" type="date"><input id="hname" placeholder="Holiday name">
-     <button id="addHolBtn">Add</button>
-   </div>
-   <table><thead><tr><th>Date</th><th>Name</th><th></th></tr></thead><tbody id="hols"></tbody></table>
- </div>
-</div>
-<script nonce="${nonce}">
-const $ = (id) => document.getElementById(id);
-const tok = () => $('tok').value.trim();
-function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-async function api(path, opts){
-  opts = opts || {};
-  const r = await fetch(path, Object.assign({}, opts, {headers: Object.assign({'X-Auth-Token': tok(), 'Content-Type':'application/json'}, opts.headers||{})}));
-  const d = await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(d.error || ('HTTP '+r.status));
-  return d;
+<body><div class="wrap"><div class="card">
+<h1>CITS Attendance</h1>
+<p>The web dashboard has moved. Open the CITS Attendance portal to continue.</p>
+<a class="btn" href="${adminUrl}">Open CITS Attendance</a>
+<div class="muted">API: /api/*</div>
+</div></div></body></html>`;
 }
-async function load(){
-  try{
-    await Promise.all([loadToday(), loadRegs(), loadHols()]);
-    loadSummary();
-  }catch(e){ alert('Failed: '+e.message); }
-}
-async function loadToday(){
-  try{
-    const d = await api('/api/today');
-    $('today').innerHTML = (d.records||[]).length ? d.records.map(r =>
-      '<tr><td>'+esc(r.name)+'</td><td>'+esc(r.status)+'</td><td>'+esc(r.inTime||'-')+'</td><td>'+esc(r.outTime||'-')+'</td></tr>').join('')
-      : '<tr><td colspan="4" class="muted">No records today</td></tr>';
-  }catch(e){ $('today').innerHTML = '<tr><td colspan="4" class="muted">'+esc(e.message)+'</td></tr>'; }
-}
-async function loadSummary(){
-  const m = $('month').value;
-  try{
-    const d = await api('/api/summary' + (m ? '?month='+m : ''));
-    $('month').value = d.month;
-    $('wd').textContent = 'Working days: ' + d.workingDays;
-    $('sum').innerHTML = d.rows.length ? d.rows.map(r =>
-      '<tr><td>'+esc(r.name)+'</td><td class="p">'+r.present+'</td><td class="a">'+r.absent+'</td><td>'+r.half+'</td><td>'+r.late+'</td><td>'+r.leaveUsed+'</td><td>'+r.leaveLeft+'</td></tr>').join('')
-      : '<tr><td colspan="7" class="muted">No trainees</td></tr>';
-  }catch(e){ $('sum').innerHTML = '<tr><td colspan="7" class="muted">'+esc(e.message)+'</td></tr>'; }
-}
-async function loadRegs(){
-  try{
-    const d = await api('/api/registrations');
-    const rows = d.registrations || [];
-    $('regs').innerHTML = rows.length ? rows.map(r => {
-      const st = r.status || 'pending';
-      const cls = st === 'approved' ? 'p' : (st === 'rejected' ? 'a' : 'l');
-      const btns = st === 'pending'
-        ? '<button data-email="' + esc(r.email) + '" data-action="approve">Approve</button> <button class="ghost" data-email="' + esc(r.email) + '" data-action="reject">Reject</button>'
-        : '<button class="ghost" data-email="' + esc(r.email) + '" data-action="remove">Remove</button>';
-      return '<tr><td>'+esc(r.name)+'</td><td>'+esc(r.citsRegNo||'')+'</td><td>'+esc(r.institute||'-')+'</td><td>'+esc(r.mobile||'')+'</td><td>'+esc(r.email)+'</td><td>'+esc(r.trade||'')+'</td><td class="'+cls+'">'+esc(st)+'</td><td>'+btns+'</td></tr>';
-    }).join('') : '<tr><td colspan="8" class="muted">No registrations</td></tr>';
-  }catch(e){ $('regs').innerHTML = '<tr><td colspan="8" class="muted">Load failed: '+esc(e.message)+'</td></tr>'; }
-}
-async function approve(email, action){
-  try{ await api('/api/registrations/approve', {method:'POST', body: JSON.stringify({email, action})}); loadRegs(); }
-  catch(e){ alert('Failed: '+e.message); }
-}
-async function removeReg(email){
-  if(!confirm('Remove ' + email + ' from the list?')) return;
-  try{ await api('/api/registrations/delete', {method:'POST', body: JSON.stringify({email: email})}); loadRegs(); }
-  catch(e){ alert('Failed: '+e.message); }
-}
-async function loadHols(){
-  try{
-    const r = await fetch('/api/holidays'); const d = await r.json();
-    $('hols').innerHTML = (d.holidays||[]).map(h =>
-      '<tr><td>'+esc(h.date)+'</td><td>'+esc(h.name)+'</td><td><button class="ghost" data-date="'+esc(h.date)+'">Delete</button></td></tr>').join('') || '<tr><td colspan="3" class="muted">No holidays</td></tr>';
-  }catch(e){ $('hols').innerHTML = '<tr><td colspan="3" class="muted">'+esc(e.message)+'</td></tr>'; }
-}
-async function addHoliday(){
-  try{
-    await api('/api/holidays', {method:'POST', body: JSON.stringify({date: $('hdate').value, name: $('hname').value})});
-    $('hname').value=''; loadHols();
-  }catch(e){ alert('Failed: '+e.message); }
-}
-async function delHoliday(date){
-  try{ await api('/api/holidays?date='+encodeURIComponent(date), {method:'DELETE'}); loadHols(); }
-  catch(e){ alert('Failed: '+e.message); }
-}
-$('regs').addEventListener('click', event => {
-  const button = event.target.closest('button[data-email][data-action]');
-  if (!button) return;
-  if (button.dataset.action === 'remove') removeReg(button.dataset.email);
-  else approve(button.dataset.email, button.dataset.action);
-});
-$('hols').addEventListener('click', event => {
-  const button = event.target.closest('button[data-date]');
-  if (button) delHoliday(button.dataset.date);
-});
-$('loadBtn').addEventListener('click', load);
-$('month').addEventListener('change', loadSummary);
-$('addHolBtn').addEventListener('click', addHoliday);
-</script>
-</body></html>`;
-}
-
 
 /* ---------------------------------------------- DGT schedule watcher */
 const DGT_URLS = [
@@ -2446,11 +2693,11 @@ export default {
     try {
       if (url.pathname === "/" || url.pathname === "") {
         const nonce = randomHex(16);
-        const csp = "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce +
-          "'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-        res = html(dashboardHtml(nonce), csp);
+        const csp = "default-src 'none'; style-src 'nonce-" + nonce +
+          "'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        res = html(dashboardHtml(nonce, env), csp);
       } else if (url.pathname.replace(/\/+$/, "") === "/api/diag") {
-        res = json({ version: "2026-12-22-round2", ok: !configProblem(env) });
+        res = json({ version: "2026-12-23-round3", ok: !configProblem(env) });
       } else if (configProblem(env)) {
         console.error("Worker config error:", configProblem(env));
         res = json({ error: "Server configuration error" }, 503);

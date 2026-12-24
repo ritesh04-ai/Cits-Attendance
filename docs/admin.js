@@ -18,7 +18,7 @@ async function removeReg(email){
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
     msg("statMsg", "Deleted " + email);
-    load();
+    loadStats().catch(function(){});
   }catch(e){
     msg("statMsg", "Delete failed: " + e.message);
   }
@@ -46,12 +46,22 @@ function cycleTheme(){
 async function doLogin(){
   const tok = ($("tokIn").value || "").trim();
   if (!tok){ msg("loginMsg", "Enter the admin token.", "err"); return; }
-  TOKEN = tok;
   $("loginBtn").disabled = true;
   msg("loginMsg", "Checking...");
   try{
+    /* Raw APP_TOKEN browser me store nahi hota: server short-lived sa. session deta hai */
+    const r = await fetch(API + "/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: tok })
+    });
+    const d = await r.json().catch(function(){ return {}; });
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    if (!d.token) throw new Error("Server did not return an admin session.");
+    TOKEN = d.token;
     await loadStats();
     try { sessionStorage.setItem("cits_admin_token", TOKEN); } catch(e){}
+    $("tokIn").value = "";
     $("loginView").classList.add("hide");
     $("dashView").classList.remove("hide");
     const lb = $("logoutBtn"); if (lb) lb.classList.remove("hide");
@@ -69,6 +79,7 @@ let LOCK_TIMER = null;
 const LOCK_MS = 15 * 60 * 1000;
 
 function adminLogout(reason){
+  const old = TOKEN;
   TOKEN = "";
   try { sessionStorage.removeItem("cits_admin_token"); } catch(e){}
   const lv = document.getElementById("loginView"), dv = document.getElementById("dashView");
@@ -80,6 +91,12 @@ function adminLogout(reason){
   if (ti) ti.value = "";
   msg("loginMsg", reason || "Logged out.", "ok");
   stopLock();
+  /* Server-side session revoke (best effort; local state already cleared) */
+  if (old){
+    try{
+      fetch(API + "/api/admin/logout", { method: "POST", headers: { "X-Auth-Token": old } }).catch(function(){});
+    }catch(e){}
+  }
 }
 
 function startLock(){
@@ -161,6 +178,22 @@ async function loadStats(){
   $("cAtt").textContent = c.attendanceRows || 0;
   $("updated").textContent = "Updated " + new Date().toLocaleString("en-IN");
 
+  const au = d.audit || {};
+  const as = $("auditState");
+  if (as){
+    const last = au.lastFailureAt ? fmtDate(au.lastFailureAt) : "never";
+    if (au.ok === false){
+      as.textContent = "Audit log write FAILED · last failure: " + last + " · total failures: " + (au.failures || 0) +
+        " · Check Worker logs.";
+      as.className = "msg err";
+    } else {
+      as.textContent = "Audit log: OK" +
+        ((au.failures || 0) > 0 ? " (past failures: " + au.failures + ", last: " + last + ")" : "") +
+        " · Retention: " + (au.retentionDays || 90) + " days or last " + (au.retentionRows || 5000) + " entries";
+      as.className = "msg ok";
+    }
+  }
+
   const us = d.recentUsers || [];
   $("userList").innerHTML = us.length ? us.map(u =>
     '<div class="row"><div class="l"><div class="nm">' + esc(u.name || u.email) + '</div>' +
@@ -194,14 +227,62 @@ async function loadStats(){
 
   msg("statMsg", "");
   loadSettings();
-  loadAudit();
+  loadAudit(AUDIT_OFFSET);
+  loadRegs(REG_OFFSET);
 }
 
-async function loadAudit(){
+/* Paged admin lists (server limit/offset + total) */
+let REG_OFFSET = 0, AUDIT_OFFSET = 0;
+const REG_LIMIT = 50, AUDIT_LIMIT = 100;
+
+function paintPager(infoId, prevId, nextId, shown, total, offset, limit){
+  const info = $(infoId), prev = $(prevId), next = $(nextId);
+  const from = total ? offset + 1 : 0;
+  const to = offset + shown;
+  if (info) info.textContent = total ? (from + "–" + to + " of " + total) : "None";
+  if (prev) prev.disabled = offset <= 0;
+  if (next) next.disabled = offset + shown >= total;
+}
+
+async function loadRegs(offset){
+  const box = $("regAllList");
+  if (!box) return;
+  REG_OFFSET = Math.max(0, offset || 0);
+  try{
+    const r = await fetch(API + "/api/registrations?limit=" + REG_LIMIT + "&offset=" + REG_OFFSET,
+      { headers: { "X-Auth-Token": TOKEN } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    const list = d.registrations || [];
+    box.innerHTML = list.length ? list.map(function(x){
+      const st = String(x.status || "");
+      const chip = st === "approved" ? '<span class="chip p">APPROVED</span>'
+        : st === "pending" ? '<span class="chip w">PENDING</span>'
+        : st === "deleted" ? '<span class="chip a">DELETED</span>'
+        : '<span class="chip a">REJECTED</span>';
+      return '<div class="row"><div class="l"><div class="nm">' + esc(x.name || x.email) + '</div>' +
+        '<div class="em">' + esc(x.email) + ' · ' + esc(x.citsRegNo || "—") + ' · ' + esc(x.institute || "—") + '</div></div>' +
+        '<div class="r">' + chip + '<div class="mtt">' + esc(fmtDate(x.createdAt)) + '</div>' +
+        '<button type="button" class="del" data-email="' + esc(x.email) + '">Remove</button></div></div>';
+    }).join("") : '<div class="row">No registrations</div>';
+    box.onclick = function(e){
+      const btn = e.target.closest("button.del[data-email]");
+      if (btn) removeReg(btn.dataset.email);
+    };
+    const total = Number(d.total) || 0;
+    paintPager("regPageInfo", "regPrev", "regNext", list.length, total, REG_OFFSET, REG_LIMIT);
+  }catch(e){
+    box.innerHTML = '<div class="row">Could not load registrations</div>';
+  }
+}
+
+async function loadAudit(offset){
   const box = $("auditList");
   if (!box) return;
+  AUDIT_OFFSET = Math.max(0, offset || 0);
   try{
-    const r = await fetch(API + "/api/admin/audit?limit=100", { headers: { "X-Auth-Token": TOKEN } });
+    const r = await fetch(API + "/api/admin/audit?limit=" + AUDIT_LIMIT + "&offset=" + AUDIT_OFFSET,
+      { headers: { "X-Auth-Token": TOKEN } });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
     const list = d.entries || [];
@@ -210,6 +291,8 @@ async function loadAudit(){
       '<div class="em">' + esc(x.actor || "admin") + (x.ip ? " · " + esc(x.ip) : "") + (x.detail ? " · " + esc(x.detail) : "") + '</div></div>' +
       '<div class="r">' + esc(fmtDate(x.at)) + '</div></div>'
     ).join("") : '<div class="row">No activity yet</div>';
+    const total = Number(d.total) || 0;
+    paintPager("auditPageInfo", "auditPrev", "auditNext", list.length, total, AUDIT_OFFSET, AUDIT_LIMIT);
   }catch(e){
     box.innerHTML = '<div class="row">Could not load activity</div>';
   }
@@ -234,9 +317,19 @@ document.getElementById("swOcr").addEventListener("click", function(){ toggleSet
 document.getElementById("tokIn").addEventListener("keydown", function(e){
   if (e.key === "Enter"){ e.preventDefault(); doLogin(); }
 });
+document.getElementById("regPrev").addEventListener("click", function(){ loadRegs(Math.max(0, REG_OFFSET - REG_LIMIT)); });
+document.getElementById("regNext").addEventListener("click", function(){ loadRegs(REG_OFFSET + REG_LIMIT); });
+document.getElementById("auditPrev").addEventListener("click", function(){ loadAudit(Math.max(0, AUDIT_OFFSET - AUDIT_LIMIT)); });
+document.getElementById("auditNext").addEventListener("click", function(){ loadAudit(AUDIT_OFFSET + AUDIT_LIMIT); });
 
 (async function(){
   if (!TOKEN) return;
+  /* Purane version me raw APP_TOKEN sessionStorage me tha - use accept nahi karte */
+  if (TOKEN.indexOf("sa.") !== 0){
+    TOKEN = "";
+    try { sessionStorage.removeItem("cits_admin_token"); } catch(err){}
+    return;
+  }
   try{
     await loadStats();
     $("loginView").classList.add("hide");

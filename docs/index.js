@@ -92,28 +92,10 @@ function saveSettings(){
 }
 
 
-/* 2026 closed holidays - RDSDE / NSTI Mumbai circular (CGE WCC list) */
-const FALLBACK_HOLIDAYS = [
-  { date: "2026-08-26", name: "Id-e-Milad" },
-  { date: "2026-09-04", name: "Janmashtami" },
-  { date: "2026-09-14", name: "Ganesh Chaturthi" },
-  { date: "2026-10-02", name: "Mahatma Gandhi Jayanti" },
-  { date: "2026-10-20", name: "Dussehra (Vijayadashami)" },
-  { date: "2026-11-08", name: "Diwali (Deepavali)" },
-  { date: "2026-11-24", name: "Guru Nanak Jayanti" },
-  { date: "2026-12-25", name: "Christmas Day" },
-  { date: "2027-01-26", name: "Republic Day" },
-  { date: "2027-03-10", name: "Id-ul-Fitr (Ramzan Id)" },
-  { date: "2027-03-23", name: "Holi" },
-  { date: "2027-03-26", name: "Good Friday" },
-  { date: "2027-04-15", name: "Ram Navami" },
-  { date: "2027-04-19", name: "Mahavir Jayanti" },
-  { date: "2027-05-17", name: "Id-ul-Zuha (Bakri Id)" },
-  { date: "2027-05-20", name: "Buddha Purnima" },
-  { date: "2027-06-16", name: "Muharram" }
-];
-
-/* ---------------- holidays ---------------- */
+/* ---------------- holidays ----------------
+   Single source of truth: worker /api/holidays (D1 holidays table). Client par
+   koi duplicate fallback list nahi; API fail ho to saaf message dikhta hai.
+   Display: sirf agla ek upcoming holiday (renderHolidays). */
 function renderHolidays(list, box){
   const todayIso = new Date().toISOString().slice(0, 10);
   /* sirf aane wali holidays */
@@ -133,35 +115,20 @@ function renderHolidays(list, box){
   }).join('');
 }
 
-function upcomingFallback(){
-  const today = new Date().toISOString().slice(0, 10);
-  return FALLBACK_HOLIDAYS.filter(h => h.date >= today);
-}
-
 async function loadHolidays(){
   const box = $('holWrap');
   if (!box) return;
   if (!CONFIG.server){
-    renderHolidays(upcomingFallback(), box);
+    box.innerHTML = '<div class="empty">Server address is not set.</div>';
     return;
   }
   try{
     const r = await fetch(CONFIG.server + '/api/holidays');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    const today = new Date().toISOString().slice(0, 10);
-    const list = (d.holidays || []).filter(h => h.date >= today).slice(0, 6);
-    if (!list.length){ renderHolidays(upcomingFallback(), box); return; }
-    box.innerHTML = list.map(h => {
-      const dt = new Date(h.date + 'T00:00:00');
-      const day = dt.toLocaleDateString('en-GB', { day: '2-digit' });
-      const mon = dt.toLocaleDateString('en-GB', { month: 'short' });
-      const full = dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-      return '<div class="hol"><div class="d">' + day + '<span>' + mon + '</span></div>' +
-             '<div><div class="nm">' + esc(h.name) + '</div><div class="sub">' + esc(full) + '</div></div></div>';
-    }).join('');
+    renderHolidays(d.holidays || [], box);
   }catch(e){
-    renderHolidays(upcomingFallback(), box);
+    box.innerHTML = '<div class="empty">Could not load holidays. Check your connection.</div>';
   }
 }
 
@@ -207,12 +174,28 @@ async function signInWithGoogle(){
   }
 }
 
-function logout(){
+/* Server-side logout: session jti revoke + Firebase ID token auth_time marker.
+   Best effort - local state hamesha clear hota hai. */
+async function serverLogout(idToken, session){
+  if (!CONFIG.server || (!idToken && !session)) return;
+  try{
+    await fetch(CONFIG.server + '/api/logout', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: idToken || '', session: session || '' })
+    });
+  }catch(e){}
+}
+
+async function logout(){
+  const idTok = ID_TOKEN || SS.get('cits_token', '');
+  const sess = TD.session || '';
   ID_TOKEN = '';
+  TD = { dash: null, rows: [], session: "", err: "" };
+  SS.del('cits_token');
   LS.del('cits_token');
-  $('dashView').classList.add('hide');
-  $('loginView').classList.remove('hide');
+  resetPortalUI();
   if (window.FBReady) window.FBReady.then(FB => { try { FB.signOut() } catch(e){} });
+  await serverLogout(idTok, sess);
 }
 
 /* ---------------- phone login ---------------- */
@@ -304,7 +287,8 @@ function regFormData(){
     gender: $('rgGender').value,
     institute: sel.value === 'Other' ? ($('rgInstituteOther').value.trim() || 'Other') : sel.value,
     instituteAddress: '',
-    password: $('rgPass').value
+    password: $('rgPass').value,
+    consent: !!($('rgConsent') && $('rgConsent').checked)
   };
 }
 
@@ -462,6 +446,10 @@ async function startRegistration(){
     msg.textContent = 'Fill every field (mobile must be 10 digits, email must be valid).';
     return;
   }
+  if (!payload.consent){
+    msg.textContent = 'Please accept the Privacy Policy and Terms to register.';
+    return;
+  }
   if (!CONFIG.server){ msg.textContent = 'Server address is not set. Open Server settings.'; return; }
   msg.textContent = 'Sending OTP to your email...';
   try{
@@ -560,62 +548,22 @@ async function loadDashboard(){
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
     if (!d.user || !d.summary) throw new Error('Server returned an incomplete dashboard response.');
 
-    const isAdmin = !!d.user.isAdmin;
-    const summaryRows = d.summary.rows || [];
-    const rows = isAdmin ? summaryRows : (d.mine ? [d.mine] : []);
-    const toTime = (v) => {
-      if (v == null || v === '') return '—';
-      const n = Number(v);
-      return Number.isFinite(n) ? String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(Math.round(n % 60)).padStart(2, '0') : String(v);
-    };
-    const viewRows = rows.map(r => ({
-      ...r,
-      halfDays: r.half || 0,
-      lateCount: r.late || 0,
-      leaveRemaining: r.leaveLeft || 0,
-      avgIn: toTime(r.avgIn),
-      avgOut: toTime(r.avgOut),
-      totalHours: r.hours || 0
-    }));
+    /* Month sheet /api/me se (dash), phir wahi portalData UI render karo */
+    let dash = null, dashErr = '';
+    try{
+      const mr = await fetch(CONFIG.server + '/api/me', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: ID_TOKEN, month: CONFIG.month || '' })
+      });
+      const md = await mr.json().catch(function(){ return {}; });
+      if (mr.status === 401){ logout(); return; }
+      if (mr.ok && md && md.days){ dash = md; dashErr = md.dashErr || ''; }
+      else dashErr = md && md.error ? md.error : ('HTTP ' + mr.status);
+    }catch(e){ dashErr = e.message || String(e); }
 
-    $('loginView').classList.add('hide');
-    $('dashView').classList.remove('hide');
-    $('userName').textContent = d.user.name ? d.user.name.split(' ')[0] : 'Trainee';
-    $('userEmail').textContent = d.user.email || '';
-    $('roleBadge').classList.toggle('hide', !isAdmin);
-    TRAINEES = isAdmin ? summaryRows : [];
-    const ocr = $('ocrCard');
-    if (ocr) ocr.classList.toggle('hide', !isAdmin);
-    $('monthLabel').textContent = monthName(CONFIG.month);
-
-    const alert = $('dashAlert');
-    if (!isAdmin && !d.mine){
-      alert.textContent = 'Your trainee record is not linked yet. Please contact the admin.';
-      alert.classList.remove('hide');
-    } else alert.classList.add('hide');
-
-    const total = (k) => viewRows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
-    $('stPresent').textContent = total('present');
-    $('stAbsent').textContent = total('absent');
-    $('stLeave').textContent = num(total('leaveUsed'));
-    $('stLeft').textContent = num(total('leaveRemaining'));
-
-    $('dashRows').innerHTML = viewRows.length ? viewRows.map(r =>
-      '<tr>' +
-        '<td><strong>' + esc(r.name) + '</strong>' + (r.roll ? ' <span class="who">· ' + esc(r.roll) + '</span>' : '') + '</td>' +
-        '<td class="v-g">' + (r.present || 0) + '</td>' +
-        '<td class="v-r">' + (r.absent || 0) + '</td>' +
-        '<td>' + r.halfDays + '</td>' +
-        '<td>' + r.lateCount + '</td>' +
-        '<td>' + num(r.leaveUsed || 0) + '</td>' +
-        '<td>' + num(r.leaveRemaining) + '</td>' +
-        '<td>' + esc(r.avgIn) + '</td>' +
-        '<td>' + esc(r.avgOut) + '</td>' +
-        '<td>' + (r.totalHours || 0) + '</td>' +
-      '</tr>').join('')
-      : '<tr><td colspan="10" style="text-align:center;color:#5B6B7A;padding:26px">No data for this month</td></tr>';
-
-    $('todayRows').innerHTML = '<tr><td colspan="4" style="text-align:center;color:#5B6B7A;padding:22px">Today’s detailed attendance is not included in this response.</td></tr>';
+    if (dash) showPortalSummary({ dash: dash, dashErr: dashErr });
+    else showPortalSummary({ mine: d.mine, dashErr: dashErr });
   }catch(e){
     $('loginMsg').textContent = 'Could not load data: ' + e.message;
     if (String(e.message).toLowerCase().includes('token')) logout();
@@ -789,13 +737,20 @@ async function loadTesseract(){
       try{
         await new Promise(function(res, rej){
           const sc = document.createElement("script");
+          let settled = false;
+          const finish = function(err){
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (err){ try { sc.remove(); } catch(e){} rej(err); } else res();
+          };
           sc.src = urls[i];
           sc.integrity = "sha384-sZlPHqJ8Pk1GMyFXfg9vOgDjyUZZe7wE2c0NoPg2z1vs2fmI4wOC0O1ONVyr73qa";
           sc.crossOrigin = "anonymous";
-          sc.onload = res;
-          sc.onerror = function(){ rej(new Error("blocked")); };
+          sc.onload = function(){ finish(null); };
+          sc.onerror = function(){ finish(new Error("blocked")); };
+          const timer = setTimeout(function(){ finish(new Error("timeout")); }, 15000);
           document.head.appendChild(sc);
-          setTimeout(function(){ rej(new Error("timeout")); }, 15000);
         });
         if (window.Tesseract) return window.Tesseract;
       }catch(e){ /* agla CDN */ }
@@ -1246,6 +1201,19 @@ function renderDash(dash){
     (TD.err ? '<div class="td-msg err">Note: kuch data load nahi hua — ' + esc(TD.err) + '</div>' : '') +
     '<div class="td-msg" id="tdMsg"></div>' +
     '<div id="tdHistory" class="td-history hide"></div>' +
+    '<div class="td-danger">' +
+      '<button class="td-del" data-action="tdDeleteAccount">Delete my account &amp; data</button>' +
+      '<div id="tdDelBox" class="td-del-box hide">' +
+        '<div class="td-del-title">Delete your account and all attendance data?</div>' +
+        '<div class="td-del-note">This permanently removes your registration, trainee record, attendance, archives and sessions. It cannot be undone.</div>' +
+        (TD.session
+          ? '<input id="tdDelPass" class="td-del-input" type="password" autocomplete="current-password" placeholder="Your password">'
+          : '<div class="td-del-note">You will confirm by signing in with Google again.</div>') +
+        '<input id="tdDelConfirm" class="td-del-input" type="text" autocomplete="off" placeholder="Type DELETE">' +
+        '<div class="td-del-actions"><button class="td-del" data-action="tdDeleteAccountConfirm">Permanently delete</button> <button class="td-save" data-action="tdDeleteAccountCancel">Cancel</button></div>' +
+        '<div id="tdDelMsg" class="td-msg"></div>' +
+      '</div>' +
+    '</div>' +
     '<div class="td-monthbar">' +
       '<label>Month</label>' +
       '<select data-td-month>' +
@@ -1264,17 +1232,77 @@ function renderDash(dash){
     "</table></div>";
 }
 
-function tdSignOut(){
-  try { sessionStorage.removeItem("cits_token"); } catch(e){}
-  ID_TOKEN = "";
-  TD = { dash: null, rows: [], session: "" };
+function resetPortalUI(){
   document.querySelectorAll(".td-off").forEach(function(el){ el.classList.remove("td-off"); });
   const so = document.getElementById("navSignOut"); if (so) so.style.display = "none";
   const box = $("portalData"); if (box){ box.innerHTML = ""; box.classList.add("hide"); }
   const shell = document.querySelector(".border-shell");
   if (shell) shell.classList.remove("hide");
+  const dv = $("dashView"); if (dv) dv.classList.add("hide");
+  const lv = $("loginView"); if (lv) lv.classList.remove("hide");
+}
+
+function tdSignOut(){
+  const idTok = ID_TOKEN || SS.get('cits_token', '');
+  const sess = TD.session || '';
+  ID_TOKEN = "";
+  SS.del('cits_token'); LS.del('cits_token');
+  TD = { dash: null, rows: [], session: "" };
+  resetPortalUI();
   const anchor = document.getElementById("portal");
   if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (window.FBReady) window.FBReady.then(FB => { try { FB.signOut() } catch(e){} });
+  serverLogout(idTok, sess);
+}
+
+function tdDeleteAccount(){
+  const b = $("tdDelBox");
+  if (b) b.classList.toggle("hide");
+}
+
+function tdDeleteAccountCancel(){
+  const b = $("tdDelBox"); if (b) b.classList.add("hide");
+  const m = $("tdDelMsg"); if (m){ m.textContent = ""; m.className = "td-msg"; }
+  const p = $("tdDelPass"); if (p) p.value = "";
+  const c = $("tdDelConfirm"); if (c) c.value = "";
+}
+
+async function tdDeleteAccountConfirm(){
+  const msg = $("tdDelMsg");
+  const setMsg = function(t, err){ if (!msg) return; msg.textContent = t; msg.className = "td-msg" + (err ? " err" : ""); };
+  const confirmTxt = (($("tdDelConfirm") || {}).value || "").trim();
+  if (confirmTxt !== "DELETE"){ setMsg("Type DELETE to confirm.", true); return; }
+  if (!CONFIG.server){ setMsg("Server address is not set.", true); return; }
+  const payload = { confirm: "DELETE" };
+  if (TD.session){
+    const pass = (($("tdDelPass") || {}).value || "");
+    if (!pass){ setMsg("Enter your password to confirm.", true); return; }
+    payload.session = TD.session;
+    payload.password = pass;
+  } else {
+    setMsg("Confirm with Google in the popup...");
+    try{
+      const FB = await waitForFB();
+      const tok = await FB.signIn();
+      if (!tok) throw new Error("Google did not return a token");
+      payload.idToken = tok;
+    }catch(e){ setMsg("Google re-authentication failed: " + (e.message || e.code || e), true); return; }
+  }
+  setMsg("Deleting your account and data...");
+  try{
+    const r = await fetch(CONFIG.server + "/api/account/delete", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+    });
+    const d = await r.json().catch(function(){ return {}; });
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    ID_TOKEN = "";
+    SS.del("cits_token"); LS.del("cits_token");
+    TD = { dash: null, rows: [], session: "", err: "" };
+    resetPortalUI();
+    if (window.FBReady) window.FBReady.then(FB => { try { FB.signOut() } catch(e){} });
+    const lm = $("loginMsg"); if (lm) lm.textContent = d.message || "Your account and data have been deleted.";
+    const anchor = $("portal"); if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+  }catch(e){ setMsg("Deletion failed: " + e.message, true); }
 }
 
 async function tdMonth(m){
@@ -1370,17 +1398,10 @@ function preloadOcr(){
   if (OCR_WORKER || OCR_READY) return OCR_READY;
   OCR_READY = (async function(){
     try{
-      if (!window.Tesseract){
-        await new Promise(function(res, rej){
-          const sc = document.createElement("script");
-          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-          sc.onload = res; sc.onerror = rej;
-          document.head.appendChild(sc);
-        });
-      }
+      const T = await loadTesseract();
       if (!OCR_WORKER){
         tdSetMsg("Loading the OCR engine (first time only)...");
-        const mk = Tesseract.createWorker("eng", 1, {
+        const mk = T.createWorker("eng", 1, {
           tessedit_pageseg_mode: "6",
           load_system_dawg: "0",
           load_freq_dawg: "0",
@@ -1500,21 +1521,14 @@ function tdFile(ev){
 
   (async function(){
     try{
-      if (!window.Tesseract){
-        await new Promise(function(res, rej){
-          const sc = document.createElement("script");
-          sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-          sc.onload = res; sc.onerror = rej;
-          document.head.appendChild(sc);
-        });
-      }
+      const T = await loadTesseract();
       /* preload pehle se chal raha ho to usi ko wait karo - dobara load na ho */
       if (!OCR_WORKER && OCR_READY){
         tdSetMsg("Preparing the OCR engine...");
         try { await OCR_READY; } catch(e){}
       }
       if (!OCR_WORKER){
-        OCR_WORKER = await Tesseract.createWorker("eng", 1, {
+        OCR_WORKER = await T.createWorker("eng", 1, {
           tessedit_pageseg_mode: "6",
           load_system_dawg: "0",
           load_freq_dawg: "0",
@@ -1535,7 +1549,7 @@ function tdFile(ev){
           try{
             tdSetMsg("Reading PDF " + (pf + 1) + "/" + pdfFiles.length + "...");
             const buf = await pdfFiles[pf].arrayBuffer();
-            const doc = await pdfjs.getDocument({ data: buf }).promise;
+            const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
             const pages = Math.min(doc.numPages, 12);
             for (let pg = 1; pg <= pages; pg++){
               const page = await doc.getPage(pg);
@@ -1588,36 +1602,62 @@ function tdFile(ev){
 
 
 
+/* SheetJS CE 0.20.3 - official CDN (npm par 0.20.x publish nahi hai), SRI pinned */
 let SHEETJS_READY = null;
-async function loadSheetJs(){
-  if (window.XLSX) return window.XLSX;
+function loadSheetJs(){
+  if (window.XLSX) return Promise.resolve(window.XLSX);
   if (SHEETJS_READY) return SHEETJS_READY;
   SHEETJS_READY = new Promise(function(res, rej){
     const sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
-    sc.onload = function(){ res(window.XLSX); };
-    sc.onerror = rej;
+    let settled = false;
+    const timer = setTimeout(function(){
+      fail("Spreadsheet library timed out");
+    }, 15000);
+    function fail(msg){
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      SHEETJS_READY = null;
+      try { sc.remove(); } catch(e){}
+      rej(new Error(msg));
+    }
+    sc.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+    sc.integrity = "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
+    sc.crossOrigin = "anonymous";
+    sc.onload = function(){
+      if (settled) return;
+      if (window.XLSX){ settled = true; clearTimeout(timer); res(window.XLSX); }
+      else fail("Spreadsheet library did not load");
+    };
+    sc.onerror = function(){ fail("Spreadsheet library blocked"); };
     document.head.appendChild(sc);
   });
   return SHEETJS_READY;
 }
 
+/* pdf.js 4.10.38 self-hosted ESM (docs/vendor/) - no third-party CDN */
 let PDFJS_READY = null;
 async function loadPdfJs(){
   if (window.pdfjsLib) return window.pdfjsLib;
   if (PDFJS_READY) return PDFJS_READY;
-  PDFJS_READY = new Promise(function(res, rej){
-    const sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
-    sc.onload = function(){
-      try{
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
-      }catch(e){}
-      res(window.pdfjsLib);
-    };
-    sc.onerror = rej;
-    document.head.appendChild(sc);
-  });
+  PDFJS_READY = (async function(){
+    try{
+      const base = new URL('vendor/', document.baseURI).href;
+      const mod = await import(base + 'pdf.min.mjs');
+      const lib = mod && typeof mod.getDocument === 'function'
+        ? mod
+        : (mod && mod.default && typeof mod.default.getDocument === 'function'
+            ? mod.default
+            : (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function' ? window.pdfjsLib : null));
+      if (!lib) throw new Error('PDF library did not load');
+      if (lib.GlobalWorkerOptions) lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+      window.pdfjsLib = lib;
+      return lib;
+    }catch(e){
+      PDFJS_READY = null;
+      throw new Error('PDF library could not be loaded: ' + (e && e.message ? e.message : e));
+    }
+  })();
   return PDFJS_READY;
 }
 
@@ -2126,7 +2166,7 @@ window.toggleInstituteOther = function(){
     passwordLogin, toggleForgot, newCaptcha, verifyOtp, fpSendOtp, fpSendEmailOtp,
     fpVerifyOtp, fpReset, regSendMobileOtp, regVerifyMobileOtp, verifyRegistration,
     sendVerifyLink, saveSettings, toggleSettings, tdSave, tdDeleteMonth, closeInfo,
-    doInstall, hideA2hs
+    doInstall, hideA2hs, tdDeleteAccount, tdDeleteAccountConfirm, tdDeleteAccountCancel
   };
 
   document.addEventListener('click', function(e){

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; frame-ancestors 'none'; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://unpkg.com; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; frame-ancestors 'none'; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- CSP note: saara JS external index.js me hai, koi inline <script> ya onclick/onchange handler nahi (script-src me 'unsafe-inline' nahi).
      style-src me 'unsafe-inline' sirf HTML ke inline style="..." attributes ke liye hai; GitHub Pages static host HTTP headers set nahi kar sakta. -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -40,8 +40,6 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="CITS">
 <link rel="stylesheet" href="index.css">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
 </head>
 <body>
 
@@ -281,6 +279,11 @@
                 <span data-r="sym">One symbol (!@#$%)</span>
               </div>
 
+              <label class="chk-row" for="rgConsent">
+                <input type="checkbox" id="rgConsent">
+                <span>I agree to the <a href="PRIVACY.md" target="_blank" rel="noopener">Privacy Policy</a> and <a href="TERMS.md" target="_blank" rel="noopener">Terms</a>.</span>
+              </label>
+
               <div class="rg-mini" data-mobile-step style="display:none">Step 1 — verify mobile</div>
               <button class="btn-soft" data-mobile-btn style="display:none" data-action="regSendMobileOtp">Send OTP to mobile</button>
               <div id="rgMobileBox" class="hide" style="display:none;margin-top:8px">
@@ -400,6 +403,8 @@
     <button type="button" class="foot-link" data-info="help">Help / FAQ</button>
     <span class="dot">·</span>
     <a class="foot-link" href="PRIVACY.md" target="_blank" rel="noopener">Privacy</a>
+    <span class="dot">·</span>
+    <a class="foot-link" href="TERMS.md" target="_blank" rel="noopener">Terms</a>
     <div class="foot-note">CITS Attendance — NSTI trainees</div>
   </div>
 </footer>

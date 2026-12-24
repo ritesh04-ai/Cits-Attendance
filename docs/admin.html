@@ -55,6 +55,7 @@
       </div>
       <button class="btn2" id="refreshBtn">Refresh</button>
       <div class="msg" id="statMsg"></div>
+      <div class="msg" id="auditState"></div>
     </div>
 
     <div class="card">
@@ -68,14 +69,29 @@
     </div>
 
     <div class="card">
+      <h2>All registrations</h2>
+      <div class="list" id="regAllList"><div class="row">No data</div></div>
+      <div class="pager">
+        <button type="button" class="btn2" id="regPrev" disabled>Prev</button>
+        <button type="button" class="btn2" id="regNext" disabled>Next</button>
+        <span class="pager-info" id="regPageInfo"></span>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>By institute</h2>
       <div class="list" id="instList"><div class="row">No data</div></div>
     </div>
 
     <div class="card">
       <h2>Admin activity</h2>
-      <p class="sub">Last 100 admin actions (newest first)</p>
+      <p class="sub">Newest first · 100 per page</p>
       <div class="list" id="auditList"><div class="row">No activity yet</div></div>
+      <div class="pager">
+        <button type="button" class="btn2" id="auditPrev" disabled>Prev</button>
+        <button type="button" class="btn2" id="auditNext" disabled>Next</button>
+        <span class="pager-info" id="auditPageInfo"></span>
+      </div>
     </div>
 
     <div class="card">

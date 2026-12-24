@@ -63,12 +63,21 @@ async function doLogin(){
 }
 
 function signOut(){
+  const old = SESSION;
   SESSION = "";
   try { sessionStorage.removeItem("cits_app_session"); } catch(e){}
   $("dashView").classList.add("hide");
   $("loginView").classList.remove("hide");
   $("outBtn").classList.add("hide");
   $("pwIn").value = "";
+  if (old){
+    try{
+      fetch(API + "/api/logout", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session: old })
+      }).catch(function(){});
+    }catch(e){}
+  }
 }
 
 /* ---------- dashboard ---------- */
@@ -138,27 +147,8 @@ function renderDash(dash){
   }).join("") : '<tr><td colspan="8">No records</td></tr>';
 }
 
-/* 2026 closed holidays - RDSDE / NSTI Mumbai circular (CGE WCC list) */
-const FALLBACK_HOLIDAYS = [
-  { date: "2026-08-26", name: "Id-e-Milad" },
-  { date: "2026-09-04", name: "Janmashtami" },
-  { date: "2026-09-14", name: "Ganesh Chaturthi" },
-  { date: "2026-10-02", name: "Mahatma Gandhi Jayanti" },
-  { date: "2026-10-20", name: "Dussehra (Vijayadashami)" },
-  { date: "2026-11-08", name: "Diwali (Deepavali)" },
-  { date: "2026-11-24", name: "Guru Nanak Jayanti" },
-  { date: "2026-12-25", name: "Christmas Day" },
-  { date: "2027-01-26", name: "Republic Day" },
-  { date: "2027-03-10", name: "Id-ul-Fitr (Ramzan Id)" },
-  { date: "2027-03-23", name: "Holi" },
-  { date: "2027-03-26", name: "Good Friday" },
-  { date: "2027-04-15", name: "Ram Navami" },
-  { date: "2027-04-19", name: "Mahavir Jayanti" },
-  { date: "2027-05-17", name: "Id-ul-Zuha (Bakri Id)" },
-  { date: "2027-05-20", name: "Buddha Purnima" },
-  { date: "2027-06-16", name: "Muharram" }
-];
-
+/* Holidays ka single source worker /api/holidays hai (D1 table) - client par
+   duplicate fallback list nahi. Display: sirf agla ek upcoming holiday. */
 function renderHolidays(list, box){
   const todayIso = new Date().toISOString().slice(0, 10);
   list = (list || []).filter(h => h && h.date && h.date >= todayIso)
@@ -188,13 +178,8 @@ async function loadHolidays(){
     const d = await r.json();
     renderHolidays(d.holidays || [], box);
   }catch(e){
-    renderHolidays(upcomingFallback(), box);
+    box.innerHTML = '<div class="hempty">Could not load holidays. Check your connection.</div>';
   }
-}
-
-function upcomingFallback(){
-  const today = new Date().toISOString().slice(0, 10);
-  return FALLBACK_HOLIDAYS.filter(h => h.date >= today);
 }
 
 async function loadMonth(m){
@@ -251,6 +236,43 @@ function parseText(text){
   return out;
 }
 
+let TESS_READY = null;
+function loadTesseract(){
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (TESS_READY) return TESS_READY;
+  const urls = [
+    "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js",
+    "https://unpkg.com/tesseract.js@5.0.5/dist/tesseract.min.js"
+  ];
+  TESS_READY = (async function(){
+    for (let i = 0; i < urls.length; i++){
+      try{
+        await new Promise(function(res, rej){
+          const sc = document.createElement("script");
+          let settled = false;
+          const finish = function(err){
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (err){ try { sc.remove(); } catch(e){} rej(err); } else res();
+          };
+          sc.src = urls[i];
+          sc.integrity = "sha384-sZlPHqJ8Pk1GMyFXfg9vOgDjyUZZe7wE2c0NoPg2z1vs2fmI4wOC0O1ONVyr73qa";
+          sc.crossOrigin = "anonymous";
+          sc.onload = function(){ finish(null); };
+          sc.onerror = function(){ finish(new Error("blocked")); };
+          const timer = setTimeout(function(){ finish(new Error("timeout")); }, 15000);
+          document.head.appendChild(sc);
+        });
+        if (window.Tesseract) return window.Tesseract;
+      }catch(e){ /* agla CDN */ }
+    }
+    TESS_READY = null;
+    throw new Error("OCR library could not be downloaded.");
+  })();
+  return TESS_READY;
+}
+
 function onFile(ev){
   const f = ev.target.files && ev.target.files[0];
   if (!f) return;
@@ -272,13 +294,7 @@ function onFile(ev){
     const img = new Image();
     img.onload = async function(){
       try{
-        if (!window.Tesseract){
-          await new Promise(function(res, rej){
-            const sc = document.createElement("script");
-            sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js";
-            sc.onload = res; sc.onerror = rej; document.head.appendChild(sc);
-          });
-        }
+        const T = await loadTesseract();
         const MAXW = 900;
         let src = img;
         if (img.width > MAXW){
@@ -288,7 +304,7 @@ function onFile(ev){
           cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
           src = cv;
         }
-        const res = await Tesseract.recognize(src, "eng", { tessedit_pageseg_mode: "6" });
+        const res = await T.recognize(src, "eng", { tessedit_pageseg_mode: "6" });
         const rows = parseText(res.data.text || "");
         PENDING = rows;
         if (rows.length) saveRows();
