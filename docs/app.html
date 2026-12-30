@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- Strict CSP: scripts/styles external files se (koi inline script/handler nahi).
      Static GitHub Pages par per-request nonce possible nahi, isliye external assets + allowlist use kiye gaye hain. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://unpkg.com; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://unpkg.com https://challenges.cloudflare.com; style-src 'self'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://unpkg.com https://challenges.cloudflare.com; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>CITS Trainee - My Attendance</title>
@@ -37,6 +37,7 @@
     <input id="idIn" type="text" autocomplete="username" placeholder="you@example.com">
     <label for="pwIn">Password</label>
     <input id="pwIn" type="password" autocomplete="current-password" placeholder="••••••••">
+    <div id="ts-login" aria-hidden="true"></div>
     <button class="btn" id="loginBtn">Sign in</button>
     <div class="msg" id="loginMsg"></div>
     <p class="sub mt14">New trainee? Register on the website first, then sign in here.</p>
@@ -98,6 +99,7 @@
 
 </div>
 
+<script src="turnstile.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>

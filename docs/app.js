@@ -49,7 +49,10 @@ async function doLogin(){
   $("loginBtn").disabled = true;
   msg("loginMsg", "Signing in...");
   try{
-    const d = await api("/api/password-login", { id: id, password: pw });
+    let captchaToken = "";
+    try { await window.tsRender("ts-login", "login"); captchaToken = await window.tsToken("login"); } catch(e){}
+    const d = await api("/api/password-login", { id: id, password: pw, turnstileToken: captchaToken });
+    if (window.tsReset) window.tsReset("login");
     SESSION = d.session || "";
     try { sessionStorage.setItem("cits_app_session", SESSION); } catch(e){}
     if (d.dash) showDash(d.dash);
@@ -377,6 +380,9 @@ $("monthSel").addEventListener("change", function(){ loadMonth(this.value); });
 $("pwIn").addEventListener("keydown", function(e){
   if (e.key === "Enter"){ e.preventDefault(); doLogin(); }
 });
+
+/* Turnstile: login form default visible - widget abhi render karo (best effort) */
+if (window.tsRender) window.tsRender("ts-login", "login").catch(function () {});
 
 /* auto login if session exists */
 (async function(){

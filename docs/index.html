@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://unpkg.com; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com; frame-ancestors 'none'; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com https://unpkg.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://unpkg.com https://challenges.cloudflare.com; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com; frame-ancestors 'none'; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- CSP note: saara JS external index.js me hai, koi inline <script> ya onclick/onchange handler nahi (script-src me 'unsafe-inline' nahi).
      style-src me 'unsafe-inline' sirf HTML ke inline style="..." attributes ke liye hai; GitHub Pages static host HTTP headers set nahi kar sakta. -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -88,6 +88,7 @@
               <label for="pwPass">Password</label>
             </div>
 
+            <div id="ts-login" aria-hidden="true"></div>
             <button class="btn-submit" data-action="passwordLogin">Sign In</button>
 
             <p class="switch-row">Don't have an account?
@@ -147,6 +148,7 @@
                   <input id="fpEmail" type="email" autocomplete="email" placeholder=" ">
                   <label for="fpEmail">Registered email address</label>
                 </div>
+                <div id="ts-forgot" aria-hidden="true"></div>
                 <button class="btn-soft" data-action="fpSendEmailOtp">Send OTP to email</button>
                 <div style="text-align:center;margin-top:10px">
                   <button type="button" class="linkbtn" data-fp-mode="mobile" style="display:none">Use mobile instead</button>
@@ -301,6 +303,7 @@
               <div class="hint" id="rgMobileMsg"></div>
 
               <div class="rg-mini">Verify email</div>
+              <div id="ts-register" aria-hidden="true"></div>
               <button class="btn-soft" id="rgEmailSend">Send OTP to email</button>
               <div id="regOtpBox" class="hide" style="margin-top:8px">
                 <div class="otp-card" id="otpCard-rgOtp">
@@ -431,6 +434,7 @@
   <button type="button" class="a2hs-btn" data-action="doInstall">Add</button>
   <button type="button" class="a2hs-x" data-action="hideA2hs" aria-label="Close">&times;</button>
 </div>
+<script src="turnstile.js"></script>
 <script src="index.js"></script>
 </body>
 </html>

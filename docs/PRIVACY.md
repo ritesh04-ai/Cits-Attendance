@@ -60,6 +60,7 @@ as your IP address and browser details):
 | Service | Purpose | Data involved |
 | --- | --- | --- |
 | Cloudflare Workers and D1 | Hosts the API and the database (data storage) | All data listed above, plus standard request logs |
+| Cloudflare Turnstile | CAPTCHA / "human verification" on registration, sign-in and password reset to block bots | Technical data only (IP address, browser details) used for bot detection; no account data is sent to Turnstile |
 | Brevo | Sends transactional emails | Recipient email address, name, email content (OTP, verification link, admin notifications) |
 | Google Firebase Authentication | Google sign-in and mobile OTP for sign-in / registration | Google account email, name, photo URL, Firebase user ID; mobile number and OTP for phone verification |
 | GitHub Pages | Hosts the static web pages | Standard web request logs (IP, browser, time) |

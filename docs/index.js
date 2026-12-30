@@ -454,11 +454,13 @@ async function startRegistration(){
   msg.textContent = 'Sending OTP to your email...';
   try{
     payload.idToken = regMobileToken;
+    try { await window.tsRender("ts-register", "register"); payload.turnstileToken = await window.tsToken("register"); } catch(e){}
     const r = await fetch(CONFIG.server + '/api/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
+    if (window.tsReset) window.tsReset("register");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
     regEmail = payload.email;
@@ -496,11 +498,14 @@ async function sendVerifyLink(){
   if (!regEmail){ msg.textContent = 'Submit the form first.'; return; }
   msg.textContent = 'Sending the verification link...';
   try{
+    let captchaToken = "";
+    try { await window.tsRender("ts-register", "register"); captchaToken = await window.tsToken("register"); } catch(e){}
     const r = await fetch(CONFIG.server + '/api/register/send-link', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: regEmail })
+      body: JSON.stringify({ email: regEmail, turnstileToken: captchaToken })
     });
+    if (window.tsReset) window.tsReset("register");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
     msg.textContent = 'Link sent. Open the email and press the button (valid for 30 minutes).';
@@ -842,6 +847,8 @@ async function saveImported(){
 
 loadHolidays();
 checkVerifyLink();
+/* Turnstile: login form default visible hai - widget abhi render karo (best effort) */
+if (window.tsRender) window.tsRender("ts-login", "login").catch(function () {});
 if (document.readyState === "complete") initFirebase();
 else window.addEventListener("load", initFirebase);
 
@@ -917,10 +924,13 @@ async function passwordLogin(){
   if (!CONFIG.server){ msg.textContent = "Server address is not set. Open Server settings."; return; }
   msg.textContent = "Signing in...";
   try{
+    let captchaToken = "";
+    try { await window.tsRender("ts-login", "login"); captchaToken = await window.tsToken("login"); } catch(e){}
     const r = await fetch(CONFIG.server + "/api/password-login", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: id, password: pass })
+      body: JSON.stringify({ id: id, password: pass, turnstileToken: captchaToken })
     });
+    if (window.tsReset) window.tsReset("login");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
     msg.textContent = "Signed in as " + (d.user && d.user.name ? d.user.name : id) + ".";
@@ -1790,6 +1800,8 @@ function fpMode(m){
   const ob = $("fpOtpBox"); if (ob) ob.classList.add("hide");
   const nb = $("fpNewBox"); if (nb) nb.classList.add("hide");
   const msg = $("fpMsg"); if (msg) msg.textContent = "";
+  /* email reset section visible - Turnstile widget render karo (best effort) */
+  if (m === "email" && window.tsRender) window.tsRender("ts-forgot", "forgot").catch(function () {});
 }
 
 async function fpSendEmailOtp(){
@@ -1800,10 +1812,13 @@ async function fpSendEmailOtp(){
   }
   msg.textContent = "Sending OTP...";
   try{
+    let captchaToken = "";
+    try { await window.tsRender("ts-forgot", "forgot"); captchaToken = await window.tsToken("forgot"); } catch(e){}
     const r = await fetch(CONFIG.server + "/api/password-reset/email-otp", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email })
+      body: JSON.stringify({ email: email, turnstileToken: captchaToken })
     });
+    if (window.tsReset) window.tsReset("forgot");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
     FP_EMAIL = email;
@@ -1904,6 +1919,8 @@ function setAuthMode(register){
   const card = document.getElementById("authCard");
   if (!card) return;
   card.classList.toggle("active", !!register);
+  /* register form ab visible - Turnstile widget render karo (best effort) */
+  if (register && window.tsRender) window.tsRender("ts-register", "register").catch(function () {});
   const li = document.querySelector(".info-content.login");
   const ri = document.querySelector(".info-content.register");
   if (li) li.setAttribute("aria-hidden", register ? "true" : "false");

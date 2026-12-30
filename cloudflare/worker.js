@@ -348,6 +348,33 @@ async function tooMany(env, key, max, windowMs) {
   return (await rateHit(env, key, max, windowMs)).limited;
 }
 
+/* Cloudflare Turnstile (CAPTCHA) verify — 6.3 fix.
+   Config-gated: TURNSTILE_SECRET set na ho to SKIP (production tab tak safe,
+   kuch break nahi hota). Secret set hote hi enforcement ON.
+   - missing/invalid/expired token  -> reject
+   - siteverify network/5xx error   -> fail-OPEN (Cloudflare outage me legitimate
+     users lock na ho; rate-limit + lockout already protected hain), log ke saath
+   - success                        -> pass */
+async function verifyTurnstile(env, token, ip) {
+  const secret = env.TURNSTILE_SECRET;
+  if (!secret) return { ok: true, skipped: true };
+  const response = String(token || "").trim();
+  if (!response) return { ok: false, reason: "missing-input-response" };
+  try {
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secret: String(secret), response: response, remoteip: String(ip || "") })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (d && d.success === true) return { ok: true };
+    return { ok: false, reason: ((d && d["error-codes"]) || ["failed"]).join(",") };
+  } catch (e) {
+    console.error("Turnstile siteverify error", e && e.message ? e.message : e);
+    return { ok: true, skipped: true, error: true };
+  }
+}
+
 function b64urlToBytes(str) {
   const b64 = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
   const pad = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
@@ -1240,7 +1267,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-23-round3", ok: true });
+    return json({ version: "2026-12-30-round4", ok: true });
   }
 
   const body = async () => {
@@ -1265,6 +1292,8 @@ async function handle(request, env) {
   if (method === "POST" && p === "/api/register") {
     if (await tooMany(env, "reg:" + ip, 8, 10 * 60 * 1000)) return json({ error: "Too many attempts. Please try again in a few minutes." }, 429);
     const b = await body();
+    const ts = await verifyTurnstile(env, b.turnstileToken, ip);
+    if (!ts.ok) return json({ error: "Human verification failed or expired. Please complete the check and try again." }, 400);
     if (b.consent !== true) return json({ error: "Please accept the Privacy Policy and Terms to register" }, 400);
     const name = String(b.name || "").trim();
     const address = String(b.address || "").trim();
@@ -1413,6 +1442,8 @@ async function handle(request, env) {
       return json({ error: "Too many link requests. Try again in 15 minutes." }, 429);
     }
     const b = await body();
+    const ts = await verifyTurnstile(env, b.turnstileToken, ip);
+    if (!ts.ok) return json({ error: "Human verification failed or expired. Please complete the check and try again." }, 400);
     const email = String(b.email || "").trim().toLowerCase();
     if (await tooMany(env, "link-email:" + email, 3, 15 * 60 * 1000)) {
       return json({ error: "Too many link requests for this email. Try again later." }, 429);
@@ -1617,6 +1648,8 @@ async function handle(request, env) {
   if (method === "POST" && p === "/api/password-login") {
     if (await tooMany(env, "login:" + ip, 12, 10 * 60 * 1000)) return json({ error: "Too many sign-in attempts. Try again later." }, 429);
     const b = await body();
+    const ts = await verifyTurnstile(env, b.turnstileToken, ip);
+    if (!ts.ok) return json({ error: "Human verification failed or expired. Please complete the check and try again." }, 400);
     const ident = String(b.id || "").trim().toLowerCase();
     const password = String(b.password || "");
     if (!ident || !password) return json({ error: "Enter your email / mobile and password" }, 400);
@@ -1746,6 +1779,8 @@ async function handle(request, env) {
       return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
     }
     const b = await body();
+    const ts = await verifyTurnstile(env, b.turnstileToken, ip);
+    if (!ts.ok) return json({ error: "Human verification failed or expired. Please complete the check and try again." }, 400);
     const email = String(b.email || "").trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       return json({ error: "Enter a valid email address" }, 400);
@@ -2144,7 +2179,7 @@ async function handle(request, env) {
   if (method === "GET" && p === "/api/admin/diag") {
     const cfg = configProblem(env);
     return json({
-      version: "2026-12-23-round3",
+      version: "2026-12-30-round4",
       origin: requestOrigin(request, env),
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -2697,7 +2732,7 @@ export default {
           "'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
         res = html(dashboardHtml(nonce, env), csp);
       } else if (url.pathname.replace(/\/+$/, "") === "/api/diag") {
-        res = json({ version: "2026-12-23-round3", ok: !configProblem(env) });
+        res = json({ version: "2026-12-30-round4", ok: !configProblem(env) });
       } else if (configProblem(env)) {
         console.error("Worker config error:", configProblem(env));
         res = json({ error: "Server configuration error" }, 503);
