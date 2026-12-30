@@ -1,6 +1,6 @@
 # Privacy Policy - CITS Attendance
 
-Last updated: 23 December 2026
+Last updated: 30 December 2026
 
 CITS Attendance ("the app", "we") is a web app used by CITS (Craft Instructor
 Training Scheme) trainees and their institute to record and view attendance.
@@ -133,11 +133,29 @@ registered address.
 No method of transmission or storage is fully secure. Do not reuse your
 institute password here, and report any suspected issue to the contact below.
 
-## Children
+## Children and under-18 trainees
 
-The app is intended for CITS trainees aged 18 and above and is not directed at
-children. If a trainee is under 18, the institute must obtain guardian consent
-before registering them.
+CITS trainees may include people under 18. This app is not directed at children
+under 13, and we do not knowingly collect personal data from a child without
+appropriate consent.
+
+If a trainee is under 18:
+
+- A parent or legal guardian must consent to the trainee's registration and to
+  the processing of their personal data (name, contact details, attendance
+  records) as described in this policy. India's Digital Personal Data Protection
+  Act, 2023 (DPDP Act) requires verifiable parental consent for processing a
+  child's personal data as its rules phase in; similar laws (such as COPPA in
+  the US) apply where relevant.
+- That consent must be obtained by the trainee's institute (NSTI / training
+  centre) **before** the registration is approved. The admin reviews and
+  approves each registration and is responsible for confirming that guardian
+  consent is in place for any under-18 trainee.
+- We collect only the data needed to record attendance and verify identity, and
+  we do not use it for advertising, profiling, or sale.
+
+A parent or guardian may contact us (see Contact below) at any time to review,
+correct, or request deletion of an under-18 trainee's data.
 
 ## Changes to this policy
 
