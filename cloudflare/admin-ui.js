@@ -1,4 +1,189 @@
-const API = "https://citsattendance2.riteshsayam2004.workers.dev";
+/* CITS admin UI (HTML/CSS/JS) - served ONLY by the Worker at /admin/<ADMIN_PATH>/.
+   Source lives here (worker bundle); it is NOT in docs/ and NOT on public GitHub Pages.
+   Generated from the previous docs/admin.* files with relative API origin. */
+
+export const ADMIN_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Admin UI: served only by the Worker under the secret ADMIN_PATH; CSP is sent as an HTTP header. -->
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>CITS Admin — Monitor</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0B2B4A">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<header>
+  <div class="logo">CITS Admin</div>
+  <div class="spacer"></div>
+  <button class="iconbtn hide" id="logoutBtn" aria-label="Log out" title="Log out">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+  </button>
+  <button class="iconbtn" id="themeBtn" aria-label="Theme">
+    <svg id="ti-sys" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+    <svg id="ti-light" class="hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+    <svg id="ti-dark" class="hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</header>
+
+<div class="wrap">
+
+  <section id="loginView" class="card">
+    <h1>Admin sign in</h1>
+    <p class="sub">Enter the admin token to see trainee activity.</p>
+    <label for="tokIn">Admin token</label>
+    <input id="tokIn" type="password" autocomplete="off" placeholder="APP_TOKEN">
+    <button class="btn" id="loginBtn">Sign in</button>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <section id="dashView" class="hide">
+    <div class="card">
+      <h1>Overview</h1>
+      <p class="sub" id="updated">—</p>
+      <div class="grid">
+        <div class="stat"><span>Registrations</span><b id="cReg">0</b></div>
+        <div class="stat"><span>Approved</span><b id="cApp">0</b></div>
+        <div class="stat"><span>Pending</span><b id="cPen">0</b></div>
+        <div class="stat"><span>Trainees</span><b id="cTra">0</b></div>
+        <div class="stat"><span>Logged in users</span><b id="cUsr">0</b></div>
+        <div class="stat"><span>Attendance rows</span><b id="cAtt">0</b></div>
+      </div>
+      <button class="btn2" id="refreshBtn">Refresh</button>
+      <div class="msg" id="statMsg"></div>
+      <div class="msg" id="auditState"></div>
+    </div>
+
+    <div class="card">
+      <h2>Recent logins</h2>
+      <div class="list" id="userList"><div class="row">No data</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Recent registrations</h2>
+      <div class="list" id="regList"><div class="row">No data</div></div>
+    </div>
+
+    <div class="card">
+      <h2>All registrations</h2>
+      <div class="list" id="regAllList"><div class="row">No data</div></div>
+      <div class="pager">
+        <button type="button" class="btn2" id="regPrev" disabled>Prev</button>
+        <button type="button" class="btn2" id="regNext" disabled>Next</button>
+        <span class="pager-info" id="regPageInfo"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>By institute</h2>
+      <div class="list" id="instList"><div class="row">No data</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Admin activity</h2>
+      <p class="sub">Newest first · 100 per page</p>
+      <div class="list" id="auditList"><div class="row">No activity yet</div></div>
+      <div class="pager">
+        <button type="button" class="btn2" id="auditPrev" disabled>Prev</button>
+        <button type="button" class="btn2" id="auditNext" disabled>Next</button>
+        <span class="pager-info" id="auditPageInfo"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Settings</h2>
+      <div class="set-row">
+        <div class="set-l"><b>Mobile OTP at registration</b><span>Off = only email OTP (free). On = mobile and email both.</span></div>
+        <button type="button" class="sw" id="swMobile">OFF</button>
+      </div>
+      <div class="set-row">
+        <div class="set-l"><b>Holidays counted as absent</b><span>Off = NSTI rule (holidays excluded). On = DGT style.</span></div>
+        <button type="button" class="sw" id="swHoliday">OFF</button>
+      </div>
+      <div class="set-row">
+        <div class="set-l"><b>Image OCR upload</b><span>On = PNG/JPG upload shown. Off = only PDF, CSV, XML, Excel.</span></div>
+        <button type="button" class="sw" id="swOcr">ON</button>
+      </div>
+      <div class="hint" id="setMsg"></div>
+    </div>
+  </section>
+
+</div>
+
+<script src="admin.js" defer></script>
+</body>
+</html>
+`;
+
+export const ADMIN_CSS = `:root{--navy:#0F4C81;--navy2:#0B2B4A;--ink:#0F1B26;--muted:#5B6B7A;--line:#E3E9F0;--bg:#F4F7FA;--card:#fff;--green:#1E7F4F;--red:#C0392B;--amber:#B45309}
+[data-theme="dark"]{--ink:#E7EEF6;--muted:#A9BCCE;--line:#243447;--bg:#0C141E;--card:#16222F;--green:#37B57A;--red:#E8695C;--amber:#E0A050}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.55}
+header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;font-size:15px;color:var(--navy)}
+[data-theme="dark"] .logo{color:#8FC4F0}
+.logo img{width:30px;height:30px;border-radius:8px}
+.spacer{flex:1}
+.iconbtn{width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
+.iconbtn svg{width:18px;height:18px}
+.wrap{max-width:760px;margin:0 auto;padding:14px 12px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h1{font-size:19px;margin:0 0 4px;color:var(--navy);font-weight:800}
+[data-theme="dark"] h1{color:#8FC4F0}
+p.sub{color:var(--muted);font-size:13px;margin:0 0 12px}
+label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:12px 0 4px}
+input{width:100%;height:44px;border:1px solid var(--line);border-radius:11px;background:var(--card);color:var(--ink);font-family:inherit;font-size:15px;padding:0 12px;outline:none}
+input:focus{border-color:var(--navy)}
+.btn{width:100%;height:46px;margin-top:14px;border:0;border-radius:11px;background:var(--navy);color:#fff;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
+.btn:disabled{opacity:.5}
+.btn2{height:38px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--navy);font-weight:800;font-size:12.5px;cursor:pointer;margin-top:12px}
+.msg{font-size:12.5px;color:var(--muted);margin-top:10px;min-height:16px}
+.msg.err{color:var(--red)}.msg.ok{color:var(--green)}
+.hide{display:none !important}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat span{display:block;font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.stat b{font-size:22px;font-weight:800;display:block;margin-top:2px;color:var(--navy)}
+[data-theme="dark"] .stat b{color:#8FC4F0}
+h2{font-size:14px;margin:16px 0 8px;color:var(--ink);font-weight:800}
+.list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:flex;justify-content:space-between;gap:10px;padding:9px 11px;border-bottom:1px solid var(--line);font-size:12.5px}
+.row:last-child{border-bottom:0}
+.row .l{min-width:0}
+.row .nm{font-weight:700;color:var(--ink)}
+.row .em{font-size:11px;color:var(--muted);word-break:break-all}
+.row .r{text-align:right;white-space:nowrap;font-size:11px;color:var(--muted)}
+.mtt{margin-top:3px}
+.del{margin-top:6px;border:1px solid #E7B4AE;background:#FDECEA;color:#B42318;font-family:inherit;font-size:11px;font-weight:800;padding:5px 9px;border-radius:8px;cursor:pointer}
+.del:hover{background:#F9D9D5}
+[data-theme="dark"] .del{background:#331714;border-color:#5A2620;color:#F0A9A0}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.set-row:last-of-type{border-bottom:0}
+.set-l b{display:block;font-size:13.5px}
+.set-l span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.sw{min-width:64px;border:1px solid #CFDDEA;background:#F3F7FB;color:#5B6B7A;font-family:inherit;
+    font-size:12px;font-weight:800;padding:8px 12px;border-radius:9px;cursor:pointer}
+.sw.on{background:#0F4C81;border-color:#0F4C81;color:#fff}
+[data-theme="dark"] .sw{background:#16222F;border-color:#2E4358;color:#AFC6D8}
+[data-theme="dark"] .sw.on{background:#1A6AAE;border-color:#1A6AAE;color:#fff}
+.chip{font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px}
+.chip.p{background:#E6F5EC;color:#1E7F4F}
+.chip.a{background:#FDECEA;color:#C0392B}
+.chip.w{background:#FFF4DE;color:#B26B00}
+.pager{display:flex;align-items:center;gap:8px;margin-top:10px}
+.pager .btn2{margin-top:0}
+.pager .btn2:disabled{opacity:.45;cursor:default}
+.pager-info{font-size:11.5px;color:var(--muted);margin-left:auto}
+[data-theme="dark"] .chip.p{background:#10361F;color:#7BE3AC}
+[data-theme="dark"] .chip.a{background:#3A1712;color:#F09182}
+[data-theme="dark"] .chip.w{background:#3A2A0E;color:#F0C070}
+`;
+
+export const ADMIN_JS = `const API = location.origin;
 let TOKEN = "";
 try { TOKEN = sessionStorage.getItem("cits_admin_token") || ""; } catch(e){}
 
@@ -345,3 +530,4 @@ document.getElementById("auditNext").addEventListener("click", function(){ loadA
     msg("loginMsg", "Session expired. Enter the admin token again.", "err");
   }
 })();
+`;

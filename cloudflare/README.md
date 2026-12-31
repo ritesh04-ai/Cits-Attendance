@@ -52,6 +52,8 @@ wrangler secret put SITE_URL
 | BREVO_API_KEY | Brevo -> SMTP & API -> API Keys -> v3 key (`xkeysib-...`) |
 | MAIL_FROM | Brevo me verified sender email |
 | SITE_URL | https://ritesh04-ai.github.io/Cits-Attendance |
+| ADMIN_PATH | Admin panel ka secret URL slug: `/admin/<ADMIN_PATH>/` (24+ random chars; set na ho to admin UI 404) |
+| TURNSTILE_SECRET | Cloudflare Turnstile secret key (set hone par register/login/reset par CAPTCHA enforce) |
 
 > Note: `FIREBASE_API_KEY` Firebase ki public client key hai (secret nahi).
 > Isliye yahan asli value nahi likhi — Cloudflare dashboard me daalo.
@@ -103,6 +105,7 @@ curl -X POST https://<worker-url>/api/migrate -H "X-Auth-Token: cits-secret-2026
 | Method | Path | Auth |
 |---|---|---|
 | GET | / | none |
+| GET | /admin/&lt;ADMIN_PATH&gt;/ | secret path only (else 404) |
 | GET | /api/holidays | none |
 | POST | /api/register | none (Firebase idToken) |
 | POST | /api/register/verify-email | none |

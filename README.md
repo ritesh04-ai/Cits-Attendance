@@ -12,7 +12,7 @@ Trainees register once, verify their email (and optionally mobile) with OTP, wai
 |---|---|
 | Website | https://ritesh04-ai.github.io/Cits-Attendance/ |
 | Trainee app | https://ritesh04-ai.github.io/Cits-Attendance/app.html |
-| Admin app | https://ritesh04-ai.github.io/Cits-Attendance/admin.html |
+| Admin app | `https://citsattendance2.riteshsayam2004.workers.dev/admin/<ADMIN_PATH>/` (Worker secret path only; not on GitHub Pages) |
 | Backend API | https://citsattendance2.riteshsayam2004.workers.dev |
 | Health check | https://citsattendance2.riteshsayam2004.workers.dev/api/diag |
 
@@ -72,10 +72,11 @@ No server to maintain. Cloudflare absorbs traffic spikes and DDoS.
 
 ### Admin
 
-- Admin app with token sign in
+- Admin app with token sign in, served only by the Worker at the secret path `/admin/<ADMIN_PATH>/` (`ADMIN_PATH` is a Worker secret; without it the admin UI returns 404)
+- `/admin`, `/admin.html` and wrong secret paths return plain 404; the admin page is not in `docs/` and not on GitHub Pages
 - Cards: registrations, approved, pending, trainees, logged in users, attendance rows
 - Recent logins with time, recent registrations with status, count by institute
-- Admin dashboard served by the worker at its root URL
+- Worker root URL (`/`) is just a public landing page linking to the website (no admin link)
 - Registrations list with approve/reject/remove, holidays management, attendance summary
 - Settings: mobile OTP requirement, holidays-as-absent mode, image OCR upload toggle
 
@@ -196,16 +197,17 @@ Calendar, 80% target and leave allowance adjust automatically.
 | Login brute force | 5 failures → 15 minute lock per canonical account key; same 401 for missing account and wrong password |
 | Rate limits | D1-backed sliding windows on register, OTP, login, reset, dashboard, upload, import, admin and failed admin-token attempts |
 | Admin token | Constant-time compare; failed attempts limited to 10 per 15 minutes per IP; valid token clears the counter |
+| Admin page | Served only by the Worker at `/admin/<ADMIN_PATH>/` (secret env value, timing-safe path compare); `/admin`, `/admin.html` and wrong paths return plain 404 without touching admin auth counters; `X-Robots-Tag: noindex, nofollow, noarchive`; not in `docs/` |
 | CORS | Per-request allowlist from `SITE_URL` origin + default GitHub Pages origin; localhost only when `ALLOW_LOCALHOST=true` |
 | Headers | `X-Frame-Options: DENY`, `nosniff`, HSTS, `no-referrer`, Permissions-Policy, `no-store` |
-| CSP | Worker dashboard uses per-request nonce; `docs/admin.html`, `docs/app.html` and `docs/index.html` use external CSS/JS with no inline scripts or inline handlers |
+| CSP | Admin UI is served by the Worker with a strict header CSP; `docs/app.html` and `docs/index.html` use external CSS/JS with no inline scripts or inline handlers |
 | Admin audit | Every admin mutation (approve/reject/delete/restore/import/archive/settings/session/holidays/migrate) recorded in `admin_audit` with actor, IP, target and detail; viewable in admin dashboard |
 | Input limits | Request body capped at 256 KB; free-text fields capped server-side (name 120, address 500, email 254, holiday name 200, etc.) |
 | Backup privacy | `/api/admin/backup` excludes password hashes/salts and addresses, masks mobile numbers |
 | Privacy | Screenshots never leave the device — OCR runs in the browser; only parsed rows are sent |
 | Trainee isolation | A trainee can only read their own record |
 
-**CSP note:** static GitHub Pages cannot inject a per-request nonce or HTTP security headers. `docs/admin.html`, `docs/app.html` and `docs/index.html` therefore use external CSS/JS files and event delegation instead of inline scripts/handlers. `script-src` has no `'unsafe-inline'`. `docs/index.html` keeps `style-src 'unsafe-inline'` only because many elements use inline `style="..."` attributes. Tesseract.js CDN script is pinned to `5.0.5` with a SHA-384 `integrity` hash.
+**CSP note:** static GitHub Pages cannot inject a per-request nonce or HTTP security headers. `docs/app.html` and `docs/index.html` therefore use external CSS/JS files and event delegation instead of inline scripts/handlers. `script-src` has no `'unsafe-inline'`. `docs/index.html` keeps `style-src 'unsafe-inline'` only because many elements use inline `style="..."` attributes. Tesseract.js CDN script is pinned to `5.0.5` with a SHA-384 `integrity` hash. The admin UI is served by the Worker (`cloudflare/admin-ui.js`) with a strict header CSP.
 
 **Note:** the Firebase web API key is a public client key. Restrict it in Google Cloud Console to the site's HTTP referrers, and set a billing budget alert.
 
@@ -217,7 +219,7 @@ Calendar, 80% target and leave allowance adjust automatically.
 
 1. GitHub → `docs` folder → **Add file → Upload files**
 2. Commit — GitHub Pages publishes in 1–2 minutes
-3. Include the external assets: `admin.css`, `admin.js`, `app.css`, `app.js`
+3. Include the external assets: `app.css`, `app.js`, `index.css`, `index.js`, `turnstile.js` (admin UI is served by the Worker, not from `docs/`)
 
 ### Worker (Cloudflare Workers Builds)
 
@@ -235,6 +237,8 @@ Calendar, 80% target and leave allowance adjust automatically.
 | Secret | Purpose |
 |---|---|
 | `APP_TOKEN` | Admin token (required) |
+| `ADMIN_PATH` | Secret URL slug for the admin panel: `/admin/<ADMIN_PATH>/` (use 24+ random chars; admin UI returns 404 if unset) |
+| `TURNSTILE_SECRET` | Cloudflare Turnstile secret key; when set, CAPTCHA is enforced on register / login / reset |
 | `SESSION_SECRET` | HMAC session signing key, 32+ chars, different from `APP_TOKEN` (required) |
 | `OTP_PEPPER` | Dedicated HMAC pepper for OTP hashes, 16+ chars (optional; falls back to domain-separated `SESSION_SECRET`) |
 | `ADMIN_EMAILS` | Admin email(s), comma separated |
@@ -277,8 +281,8 @@ Backup: Cloudflare → D1 → `cits-attendance-db` → Console → export CSV, o
 ## Repository layout
 
 ```
-docs/            website, trainee app, admin app, PWA manifests, icons, external CSS/JS
-cloudflare/      worker.js, wrangler.toml, schema.sql
+docs/            website, trainee app, PWA manifests, icons, external CSS/JS (no admin page)
+cloudflare/      worker.js, admin-ui.js (Worker-only admin UI), wrangler.toml, schema.sql
 app/             Android app source (Kotlin, Compose)
 server/          legacy Node server
 ```
@@ -289,7 +293,7 @@ server/          legacy Node server
 
 ```bash
 node --check cloudflare/worker.js
-node --check docs/admin.js
+node --check cloudflare/admin-ui.js
 node --check docs/app.js
 node --check docs/index.js
 ```

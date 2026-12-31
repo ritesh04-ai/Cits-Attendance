@@ -3,6 +3,8 @@
  * Tables: trainees, attendance, registrations, holidays, users, otp, links
  */
 
+import { ADMIN_HTML, ADMIN_CSS, ADMIN_JS } from "./admin-ui.js";
+
 const IST = "Asia/Kolkata";
 
 const DEFAULT_HOLIDAYS = [
@@ -90,10 +92,54 @@ function json(obj, status = 200) {
   });
 }
 
-function html(body, csp) {
-  const headers = Object.assign({ "Content-Type": "text/html; charset=utf-8" }, secHeaders());
+function html(body, csp, extra) {
+  const headers = Object.assign({ "Content-Type": "text/html; charset=utf-8" }, secHeaders(), extra || {});
   if (csp) headers["Content-Security-Policy"] = csp;
   return new Response(body, { headers: headers });
+}
+
+/* ---------- admin UI: Worker-served, secret path only (not on public GitHub Pages) ---------- */
+const ADMIN_UI_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+function adminUiHeaders(contentType) {
+  return Object.assign({ "Content-Type": contentType, "X-Robots-Tag": "noindex, nofollow, noarchive" }, secHeaders());
+}
+
+/* Admin panel sirf /admin/<ADMIN_PATH>/ par milta hai (ADMIN_PATH Worker secret hai).
+   ADMIN_PATH set na ho ya path galat ho to 404 - page ka existence bhi reveal nahi hota. */
+function adminUiRoute(request, env, url) {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const secret = String(env.ADMIN_PATH || "").trim();
+  if (!secret) return null;
+  const base = "/admin/" + secret;
+  const path = url.pathname;
+  if (safeEqual(path, base)) {
+    return new Response(null, { status: 302, headers: { "Location": base + "/", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+  }
+  if (safeEqual(path, base + "/")) {
+    return html(ADMIN_HTML, ADMIN_UI_CSP, { "X-Robots-Tag": "noindex, nofollow, noarchive" });
+  }
+  if (safeEqual(path, base + "/admin.css")) {
+    return new Response(ADMIN_CSS, { headers: adminUiHeaders("text/css; charset=utf-8") });
+  }
+  if (safeEqual(path, base + "/admin.js")) {
+    return new Response(ADMIN_JS, { headers: adminUiHeaders("application/javascript; charset=utf-8") });
+  }
+  if (safeEqual(path, base + "/favicon.ico")) {
+    return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  }
+  return null;
+}
+
+/* /admin, /admin.html, /admin/... (galat ya secret ke bina) -> seedha 404, admin auth counter/audit ko touch nahi karta */
+function isAdminUiPath(pathname) {
+  const p = pathname.replace(/\/+$/, "") || "/";
+  return p === "/admin" || p === "/admin.html" || p === "/admin.css" ||
+    p === "/admin.js" || p === "/admin-manifest.json" || pathname.startsWith("/admin/");
+}
+
+function plainNotFound() {
+  return new Response("Not found", { status: 404, headers: Object.assign({ "Content-Type": "text/plain; charset=utf-8" }, secHeaders()) });
 }
 
 function tokenOk(given, expected) {
@@ -1267,7 +1313,7 @@ async function handle(request, env) {
 
   if (p === "/api/diag") {
     /* public: sirf version - config details nahi */
-    return json({ version: "2026-12-30-round4", ok: true });
+    return json({ version: "2026-12-31-round5", ok: true });
   }
 
   const body = async () => {
@@ -2179,7 +2225,7 @@ async function handle(request, env) {
   if (method === "GET" && p === "/api/admin/diag") {
     const cfg = configProblem(env);
     return json({
-      version: "2026-12-30-round4",
+      version: "2026-12-31-round5",
       origin: requestOrigin(request, env),
       siteUrl: env.SITE_URL || null,
       hasDb: !!env.DB,
@@ -2635,7 +2681,7 @@ async function handle(request, env) {
 
 function dashboardHtml(nonce, env) {
   const base = String((env && env.SITE_URL) || "https://ritesh04-ai.github.io/Cits-Attendance").replace(/\/+$/, "");
-  const adminUrl = escHtml(base + "/admin.html");
+  const siteUrl = escHtml(base + "/");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CITS Attendance</title>
@@ -2651,7 +2697,7 @@ function dashboardHtml(nonce, env) {
 <body><div class="wrap"><div class="card">
 <h1>CITS Attendance</h1>
 <p>The web dashboard has moved. Open the CITS Attendance portal to continue.</p>
-<a class="btn" href="${adminUrl}">Open CITS Attendance</a>
+<a class="btn" href="${siteUrl}">Open CITS Attendance</a>
 <div class="muted">API: /api/*</div>
 </div></div></body></html>`;
 }
@@ -2726,13 +2772,21 @@ export default {
     }
     let res;
     try {
-      if (url.pathname === "/" || url.pathname === "") {
+      const adminRes = adminUiRoute(request, env, url);
+      if (adminRes) {
+        res = adminRes;
+      } else if (isAdminUiPath(url.pathname)) {
+        res = plainNotFound();
+      } else if (url.pathname === "/" || url.pathname === "") {
         const nonce = randomHex(16);
         const csp = "default-src 'none'; style-src 'nonce-" + nonce +
           "'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
         res = html(dashboardHtml(nonce, env), csp);
       } else if (url.pathname.replace(/\/+$/, "") === "/api/diag") {
-        res = json({ version: "2026-12-30-round4", ok: !configProblem(env) });
+        res = json({ version: "2026-12-31-round5", ok: !configProblem(env) });
+      } else if (!url.pathname.startsWith("/api/")) {
+        /* non-API paths (favicon, scanner probes) -> plain 404, admin auth gate/counter touch nahi hota */
+        res = plainNotFound();
       } else if (configProblem(env)) {
         console.error("Worker config error:", configProblem(env));
         res = json({ error: "Server configuration error" }, 503);
