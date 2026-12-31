@@ -1,8 +1,8 @@
 # CITS Attendance
 
-Attendance portal for CITS trainees at NSTI institutes — website, trainee app, admin app and a serverless backend.
+Attendance portal for CITS trainees at NSTI institutes — website, trainee app and a serverless backend.
 
-Trainees register once, verify their email (and optionally mobile) with OTP, wait for admin approval, then sign in to see attendance percentage, leave balance and a month-wise sheet. Admins monitor registrations, logins and attendance from a separate app.
+Trainees register once, verify their email (and optionally mobile) with OTP, wait for admin approval, then sign in to see attendance percentage, leave balance and a month-wise sheet.
 
 ---
 
@@ -12,7 +12,6 @@ Trainees register once, verify their email (and optionally mobile) with OTP, wai
 |---|---|
 | Website | https://ritesh04-ai.github.io/Cits-Attendance/ |
 | Trainee app | https://ritesh04-ai.github.io/Cits-Attendance/app.html |
-| Admin app | `https://citsattendance2.riteshsayam2004.workers.dev/admin/<ADMIN_PATH>/` (Worker secret path only; not on GitHub Pages) |
 | Backend API | https://citsattendance2.riteshsayam2004.workers.dev |
 | Health check | https://citsattendance2.riteshsayam2004.workers.dev/api/diag |
 
@@ -69,16 +68,6 @@ No server to maintain. Cloudflare absorbs traffic spikes and DDoS.
 - Attendance upload from a screenshot (OCR in the browser), CSV, XML or TXT — with a preview before saving
 - Uploaded rows are saved as `trainee_pending` for admin verification; only pending rows can be deleted by the trainee
 - Save and Delete buttons for the selected month
-
-### Admin
-
-- Admin app with token sign in, served only by the Worker at the secret path `/admin/<ADMIN_PATH>/` (`ADMIN_PATH` is a Worker secret; without it the admin UI returns 404)
-- `/admin`, `/admin.html` and wrong secret paths return plain 404; the admin page is not in `docs/` and not on GitHub Pages
-- Cards: registrations, approved, pending, trainees, logged in users, attendance rows
-- Recent logins with time, recent registrations with status, count by institute
-- Worker root URL (`/`) is just a public landing page linking to the website (no admin link)
-- Registrations list with approve/reject/remove, holidays management, attendance summary
-- Settings: mobile OTP requirement, holidays-as-absent mode, image OCR upload toggle
 
 ---
 
