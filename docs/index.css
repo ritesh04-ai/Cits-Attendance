@@ -362,6 +362,7 @@
     cursor:pointer;transition:transform .2s ease,border-color .2s ease;
   }
   .btn-submit:hover{transform:translateY(-1px);border-color:#FDE3B8}
+  #ts-login{display:flex;justify-content:center;margin-top:12px}
   .switch-row{margin-top:16px;text-align:center;font-size:14.5px;color:#5B6B7A}
   .switch-btn{
     background:none;border:none;margin-left:4px;font-family:inherit;font-size:14.5px;

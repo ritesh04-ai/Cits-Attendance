@@ -20,6 +20,7 @@ input,select{width:100%;height:44px;border:1px solid var(--line);border-radius:1
 input:focus,select:focus{border-color:var(--navy)}
 .btn{width:100%;height:46px;margin-top:14px;border:0;border-radius:11px;background:var(--navy);color:#fff;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer}
 .btn:disabled{opacity:.5}
+#ts-login{display:flex;justify-content:center;margin-top:12px}
 .outbtn{width:auto;height:36px;margin:0;padding:0 14px;font-size:13px}
 .msg{font-size:12.5px;color:var(--muted);margin-top:10px;min-height:16px}
 .msg.err{color:var(--red)}.msg.ok{color:var(--green)}
