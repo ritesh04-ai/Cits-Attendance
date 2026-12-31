@@ -68,6 +68,40 @@
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
       "inLanguage": "en-IN",
       "isPartOf": { "@id": "https://ritesh04-ai.github.io/Cits-Attendance/#website" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://ritesh04-ai.github.io/Cits-Attendance/#faq",
+      "url": "https://ritesh04-ai.github.io/Cits-Attendance/",
+      "inLanguage": "en-IN",
+      "isPartOf": { "@id": "https://ritesh04-ai.github.io/Cits-Attendance/#website" },
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "CITS Attendance kya hai?",
+          "acceptedAnswer": { "@type": "Answer", "text": "CITS Attendance ek free attendance portal hai jo CITS (Craftsmen Training Scheme) trainees ke liye banaya gaya hai. Isme aap apni attendance percentage, in / out time, leave balance aur monthly report dekh sakte hain, aur 80% attendance requirement track kar sakte hain." }
+        },
+        {
+          "@type": "Question",
+          "name": "Registration kaise karein?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Sign Up tab kholo aur apna full name, gender, mobile number, email, trade aur NSTI / Institute select karo. Mobile aur email par aane wale one-time code (OTP) verify karne ke baad aapka account ban jata hai." }
+        },
+        {
+          "@type": "Question",
+          "name": "Attendance kaise upload karein?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Sign in karne ke baad dashboard me apni attendance ka screenshot upload karo. Portal usse read karke in / out time aur attendance percentage nikaal deta hai, jisse aapko har din manually calculate nahi karna padta." }
+        },
+        {
+          "@type": "Question",
+          "name": "80% attendance requirement kya hai?",
+          "acceptedAnswer": { "@type": "Answer", "text": "CITS / NSTI training me trainees ko kam se kam 80% attendance maintain karni hoti hai. Portal aapko current attendance percentage dikhata hai taaki aap requirement ke liye apni upasthiti track kar sako." }
+        },
+        {
+          "@type": "Question",
+          "name": "Kya CITS Attendance free hai aur mobile par chalta hai?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Haan, CITS Attendance bilkul free hai aur kisi bhi mobile ya computer ke browser me chalta hai. Aap ise apni home screen par add karke app ki tarah bhi use kar sakte ho." }
+        }
+      ]
     }
   ]
 }
@@ -438,6 +472,52 @@
 
     <div class="hint hide" id="setupHint"><button class="linkbtn" data-action="toggleSettings">Server settings</button></div>
   </div>
+
+  <!-- ================= GUIDE / FAQ (visible content for trainees + search) ================= -->
+  <section class="guide" id="guide" aria-labelledby="guideTitle">
+    <div class="wrap">
+      <div class="guide-card">
+        <span class="guide-kicker">CITS Attendance Guide</span>
+        <h2 id="guideTitle">CITS Attendance — NSTI trainees ke liye attendance portal</h2>
+        <p class="guide-lead">CITS Attendance ek free web app hai jo CITS (Craftsmen Training Scheme) trainees ko unki attendance track karne me madad karta hai. Ye DGT aur Kaushal Bharat se jude NSTI institutes ke trainees ke liye hai — koi app install karne ki zaroorat nahi, mobile ya computer ke browser me seedha chalta hai.</p>
+
+        <h3 class="guide-h">Kaise use karein</h3>
+        <ol class="guide-steps">
+          <li><b>Register karo</b><span>Sign Up tab me apna naam, mobile number, email, trade aur NSTI / Institute select karo. Mobile aur email par aane wale OTP se account verify hota hai.</span></li>
+          <li><b>Attendance upload karo</b><span>Sign in karke apni attendance ka screenshot upload karo — portal usse read karke in / out time aur attendance percentage nikaal deta hai.</span></li>
+          <li><b>Reports dekho</b><span>Dashboard me apni attendance percentage, in / out time, leave balance, monthly report aur 80% requirement ka status dekho.</span></li>
+        </ol>
+        <div class="guide-cta-row">
+          <a class="btn btn-primary guide-cta" href="#portal" data-auth-mode="signup">Create account</a>
+          <a class="guide-link" href="#portal" data-auth-mode="signin">Already registered? Login</a>
+        </div>
+
+        <h3 class="guide-h">Aksar poochhe jaane wale sawal (FAQ)</h3>
+        <div class="faq-list">
+          <details>
+            <summary>CITS Attendance kya hai?</summary>
+            <p>CITS Attendance ek free attendance portal hai jo CITS (Craftsmen Training Scheme) trainees ke liye banaya gaya hai. Isme aap apni attendance percentage, in / out time, leave balance aur monthly report dekh sakte hain, aur 80% attendance requirement track kar sakte hain.</p>
+          </details>
+          <details>
+            <summary>Registration kaise karein?</summary>
+            <p>Sign Up tab kholo aur apna full name, gender, mobile number, email, trade aur NSTI / Institute select karo. Mobile aur email par aane wale one-time code (OTP) verify karne ke baad aapka account ban jata hai.</p>
+          </details>
+          <details>
+            <summary>Attendance kaise upload karein?</summary>
+            <p>Sign in karne ke baad dashboard me apni attendance ka screenshot upload karo. Portal usse read karke in / out time aur attendance percentage nikaal deta hai, jisse aapko har din manually calculate nahi karna padta.</p>
+          </details>
+          <details>
+            <summary>80% attendance requirement kya hai?</summary>
+            <p>CITS / NSTI training me trainees ko kam se kam 80% attendance maintain karni hoti hai. Portal aapko current attendance percentage dikhata hai taaki aap requirement ke liye apni upasthiti track kar sako.</p>
+          </details>
+          <details>
+            <summary>Kya CITS Attendance free hai aur mobile par chalta hai?</summary>
+            <p>Haan, CITS Attendance bilkul free hai aur kisi bhi mobile ya computer ke browser me chalta hai. Aap ise apni home screen par add karke app ki tarah bhi use kar sakte ho.</p>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer class="mini-foot">
