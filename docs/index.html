@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com https://unpkg.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://unpkg.com https://challenges.cloudflare.com; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com; frame-ancestors 'none'; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com https://unpkg.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://citsattendance2.riteshsayam2004.workers.dev https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net https://unpkg.com https://challenges.cloudflare.com; frame-src https://cits-attendance.firebaseapp.com https://accounts.google.com https://challenges.cloudflare.com; worker-src 'self' blob: https://cdn.jsdelivr.net https://unpkg.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- CSP note: saara JS external index.js me hai, koi inline <script> ya onclick/onchange handler nahi (script-src me 'unsafe-inline' nahi).
-     style-src me 'unsafe-inline' sirf HTML ke inline style="..." attributes ke liye hai; GitHub Pages static host HTTP headers set nahi kar sakta. -->
+     style-src me 'unsafe-inline' sirf HTML ke inline style="..." attributes ke liye hai; GitHub Pages static host HTTP headers set nahi kar sakta.
+     frame-ancestors meta CSP me browsers ignore karte hain (sirf console warning deta hai), isliye yahan nahi rakha; Worker pages HTTP header se set karte hain. -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -95,7 +96,7 @@
   </div>
 </header>
 
-<section class="portal" id="portal">
+<main class="portal" id="portal">
   <div class="wrap">
     <div id="recaptcha-container"></div>
 
@@ -266,7 +267,7 @@
               </div>
 
 <div class="input-box">
-                <select id="rgGender">
+                <select id="rgGender" aria-label="Gender">
                   <option value="">Gender</option>
                   <option>Male</option><option>Female</option><option>Other</option>
                 </select>
@@ -283,7 +284,7 @@
               </div>
 
 <div class="input-box">
-                <select id="rgTrade">
+                <select id="rgTrade" aria-label="Trade">
                     <option value="">Trade</option>
                     <option>Aeronautical Structure & Equipment Fitter</option><option>Architectural Draughtsman</option><option>Catering & Hospitality</option><option>Computer Aided Embroidery and Designing</option><option>Computer Hardware & Network Maintenance</option><option>Computer Software Applications</option><option>Cosmetology</option><option>Desktop Publishing Operator</option><option>Draughtsman Civil</option><option>Draughtsman (Mechanical)</option><option>Dress Making</option><option>Electrician</option><option>Electrician - Power Distribution</option><option>Electronics Mechanic</option><option>Fashion Design and Technology</option><option>Fitter</option><option>Foundryman</option><option>Fruits & Vegetables Processing</option><option>Information Technology</option><option>Instrument Mechanic</option><option>Interior Design & Decoration</option><option>Machinist & Operator Advance Machine Tool</option><option>Machinist Grinder</option><option>Mechanic Agricultural Machinery</option><option>Mechanic Diesel</option><option>Mechanic Machine Tool Maintenance</option><option>Mechanic Motor Vehicle</option><option>Mechanic Refrigeration & Air-conditioning</option><option>Mechanic Tractor</option><option>Office Management</option><option>Painting Technology</option><option>Plumber</option><option>Reading of Drawing and Arithmetic</option><option>Secretarial Practice (Hindi)</option><option>Sewing Technology</option><option>Sheet Metal Worker</option><option>Surface Ornamentation Techniques</option><option>Surveyor</option><option>Tool and Die Maker</option><option>Turner</option><option>Welder</option><option>Wood Work Technician</option>
                   </select>
@@ -295,7 +296,7 @@
               </div>
 
 <div class="input-box">
-                <select id="rgInstitute">
+                <select id="rgInstitute" aria-label="NSTI / Institute">
                   <option value="">NSTI / Institute</option>
                   <optgroup label="NSTI - General (co-ed)"><option>NSTI Bengaluru (Yeshwanthpur)</option><option>NSTI Bhubaneswar</option><option>NSTI Calicut</option><option>NSTI Chennai (Guindy)</option><option>NSTI Dehradun</option><option>NSTI Haldwani</option><option>NSTI Kolkata (Howrah)</option><option>NSTI(R) Ramanthapur, Hyderabad</option><option>NSTI(V) Vidyanagar, Hyderabad</option><option>NSTI Jamshedpur</option><option>NSTI Jodhpur</option><option>NSTI Kanpur</option><option>NSTI Ludhiana</option><option>NSTI Mumbai (Sion)</option><option>NSTI Chennai Extension Centre, Puducherry</option></optgroup><optgroup label="NSTI for Women (W)"><option>NSTI(W) Agartala</option><option>NSTI(W) Allahabad</option><option>NSTI(W) Bangalore (Hosur Road)</option><option>NSTI(W) Goa (Farmagudi)</option><option>NSTI(W) Hyderabad</option><option>NSTI(W) Indore</option><option>NSTI(W) Jaipur</option><option>NSTI(W) Jammu</option><option>NSTI(W) Kolkata (Salt Lake)</option><option>NSTI(W) Mumbai (Dadar)</option><option>NSTI(W) Noida</option><option>NSTI(W) Panipat</option><option>NSTI(W) Patna</option><option>NSTI(W) Rajpura</option><option>NSTI(W) Shimla</option><option>NSTI(W) Trichy</option><option>NSTI(W) Thiruvananthapuram</option><option>NSTI(W) Tura</option><option>NSTI(W) Vadodara</option></optgroup>
                   <option value="Other">Other (IToT / not listed)</option>
@@ -437,15 +438,15 @@
 
     <div class="hint hide" id="setupHint"><button class="linkbtn" data-action="toggleSettings">Server settings</button></div>
   </div>
-</section>
+</main>
 
 <footer class="mini-foot">
   <div class="wrap">
     <button type="button" class="foot-link" data-info="help">Help / FAQ</button>
     <span class="dot">·</span>
-    <a class="foot-link" href="PRIVACY.md" target="_blank" rel="noopener">Privacy</a>
+    <a class="foot-link" href="PRIVACY.html" target="_blank" rel="noopener">Privacy</a>
     <span class="dot">·</span>
-    <a class="foot-link" href="TERMS.md" target="_blank" rel="noopener">Terms</a>
+    <a class="foot-link" href="TERMS.html" target="_blank" rel="noopener">Terms</a>
     <div class="foot-note">CITS Attendance — NSTI trainees</div>
   </div>
 </footer>
