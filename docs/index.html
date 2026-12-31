@@ -71,8 +71,38 @@
     <div class="auth-wrap">
       <div class="border-shell">
         <div class="auth-card" id="authCard">
-          <div class="curved-shape" aria-hidden="true"></div>
-          <div class="curved-shape2" aria-hidden="true"></div>
+          <nav class="card-nav" aria-label="Authentication mode">
+            <div class="nav-tabs" role="tablist">
+              <span class="nav-indicator" aria-hidden="true"></span>
+              <button type="button" class="nav-tab" id="tabSignin" role="tab" aria-selected="true" tabindex="0">Sign In</button>
+              <button type="button" class="nav-tab" id="tabSignup" role="tab" aria-selected="false" tabindex="-1">Sign Up</button>
+            </div>
+          </nav>
+
+          <!-- ================= HERO (info panels) ================= -->
+          <aside class="card-hero" aria-label="Welcome">
+            <div class="info-content login" aria-hidden="false">
+              <div class="brand-logos">
+                <img src="assets/dgt.png" alt="DGT">
+                <span class="divider"></span>
+                <img src="assets/kaushal.png" alt="Kaushal Bharat">
+              </div>
+              <h2 class="gold-heading">Welcome to<br><em>NSTI</em></h2>
+              <p class="skill-quote">Skilled hands build a stronger nation.</p>
+              <p class="info-copy">Sign in to see your attendance, in / out time and leave balance.</p>
+            </div>
+
+            <div class="info-content register" aria-hidden="true">
+              <div class="brand-logos">
+                <img src="assets/dgt.png" alt="DGT">
+                <span class="divider"></span>
+                <img src="assets/kaushal.png" alt="Kaushal Bharat">
+              </div>
+              <h2 class="gold-heading">Welcome to<br><em>NSTI</em></h2>
+              <p class="skill-quote">Learn a skill today, teach it for a lifetime.</p>
+              <p class="info-copy">Create your account in a few steps. Mobile and email are verified.</p>
+            </div>
+          </aside>
 
           <!-- ================= LOGIN ================= -->
           <section class="form-box login" aria-label="Sign in">
@@ -329,29 +359,6 @@
               <button class="switch-btn" data-auth-mode="signin">Sign In</button>
             </p>
           </section>
-
-          <!-- ================= INFO PANELS ================= -->
-          <aside class="info-content login" aria-hidden="false">
-            <div class="brand-logos">
-              <img src="assets/dgt.png" alt="DGT">
-              <span class="divider"></span>
-              <img src="assets/kaushal.png" alt="Kaushal Bharat">
-            </div>
-            <h2 class="gold-heading">Welcome to<br><em>NSTI</em></h2>
-            <p class="skill-quote">Skilled hands build a stronger nation.</p>
-            <p class="info-copy">Sign in to see your attendance, in / out time and leave balance.</p>
-          </aside>
-
-          <aside class="info-content register" aria-hidden="true">
-            <div class="brand-logos">
-              <img src="assets/dgt.png" alt="DGT">
-              <span class="divider"></span>
-              <img src="assets/kaushal.png" alt="Kaushal Bharat">
-            </div>
-            <h2 class="gold-heading">Welcome to<br><em>NSTI</em></h2>
-            <p class="skill-quote">Learn a skill today, teach it for a lifetime.</p>
-            <p class="info-copy">Create your account in a few steps. Mobile and email are verified.</p>
-          </aside>
         </div>
       </div>
     </div>

@@ -1919,6 +1919,11 @@ function setAuthMode(register){
   const card = document.getElementById("authCard");
   if (!card) return;
   card.classList.toggle("active", !!register);
+  /* left rail tabs (Sign In / Sign Up) state sync */
+  const tabIn = document.getElementById("tabSignin");
+  const tabUp = document.getElementById("tabSignup");
+  if (tabIn){ tabIn.setAttribute("aria-selected", String(!register)); tabIn.tabIndex = register ? -1 : 0; }
+  if (tabUp){ tabUp.setAttribute("aria-selected", String(!!register)); tabUp.tabIndex = register ? 0 : -1; }
   /* register form ab visible - Turnstile widget render karo (best effort) */
   if (register && window.tsRender) window.tsRender("ts-register", "register").catch(function () {});
   const li = document.querySelector(".info-content.login");
@@ -2166,6 +2171,14 @@ window.toggleInstituteOther = function(){
   on('navSignOut', 'click', tdSignOut);
   on('installBtn', 'click', installApp);
   on('regToggle', 'click', function(){ setAuthMode(true); });
+  on('tabSignin', 'click', function(){ setAuthMode(false); });
+  on('tabSignup', 'click', function(){ setAuthMode(true); });
+  on('tabSignin', 'keydown', function(e){
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight'){ e.preventDefault(); setAuthMode(true); const t = document.getElementById('tabSignup'); if (t) t.focus(); }
+  });
+  on('tabSignup', 'keydown', function(e){
+    if (e.key === 'ArrowUp' || e.key === 'ArrowLeft'){ e.preventDefault(); setAuthMode(false); const t = document.getElementById('tabSignin'); if (t) t.focus(); }
+  });
   on('phoneToggle', 'click', togglePhoneMode);
   on('capInput', 'input', checkCaptcha);
   on('sendOtpBtn', 'click', sendOtp);
