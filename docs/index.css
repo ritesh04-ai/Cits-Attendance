@@ -301,7 +301,7 @@
   /* card = 3 columns: tab rail | navy hero | form */
   .auth-card{
     position:relative;width:100%;max-width:860px;
-    display:grid;grid-template-columns:84px 256px minmax(0,1fr);
+    display:grid;grid-template-columns:100px 256px minmax(0,1fr);
     height:clamp(500px, calc(100vh - 330px), 760px);min-height:0;
     border-radius:24px;background:#fff;border:1px solid #DCE5EE;
     box-shadow:0 26px 60px -28px rgba(11,43,74,.35), 0 2px 8px rgba(11,43,74,.05);
