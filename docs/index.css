@@ -323,7 +323,7 @@
   .auth-card.active .nav-indicator{transform:translateY(100%)}
   .nav-tab{
     flex:1;border:0;background:none;cursor:pointer;font-family:inherit;
-    color:#6B7C8C;font-size:12px;font-weight:700;letter-spacing:.4px;
+    color:#5B6B7A;font-size:12px;font-weight:700;letter-spacing:.4px;
     transition:color .18s ease;
   }
   .nav-tab:hover{color:#0F4C81}
